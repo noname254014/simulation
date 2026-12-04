@@ -6,6 +6,7 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import { ScenarioModel } from "../models/Scenario.js";
 import { SimulationRunModel } from "../models/SimulationRun.js";
 import { recordAudit } from "../services/auditService.js";
+import { emitRunEvent } from "../lib/events.js";
 import { validateScenarioInput } from "../services/scenarioValidation.js";
 import {
   simulatorClient,
@@ -133,7 +134,23 @@ export function createSimulationRouter(engine: SimulatorClient = simulatorClient
     if (!scenario || (user.role !== "admin" && scenario.ownerId.toString() !== user.id)) {
       throw new HttpError(404, "NOT_FOUND", "Scenario not found.");
     }
-    const result = await engine.run(scenario.inputs);
+    emitRunEvent({
+      type: "simulation.run.started",
+      scenarioId: scenario.id,
+      ownerId: user.id,
+    });
+    let result;
+    try {
+      result = await engine.run(scenario.inputs);
+    } catch (error) {
+      emitRunEvent({
+        type: "simulation.run.failed",
+        scenarioId: scenario.id,
+        ownerId: user.id,
+        detail: error instanceof Error ? error.message : "unknown",
+      });
+      throw error;
+    }
     const run = await SimulationRunModel.create({
       ownerId: new Types.ObjectId(user.id),
       scenarioId: scenario._id,
@@ -141,6 +158,12 @@ export function createSimulationRouter(engine: SimulatorClient = simulatorClient
       result,
     });
     await recordAudit(user.id, "simulation.created", "SimulationRun", run._id);
+    emitRunEvent({
+      type: "simulation.run.completed",
+      runId: run.id,
+      scenarioId: String(run.scenarioId),
+      ownerId: user.id,
+    });
     res
       .status(201)
       .location(`/api/v1/simulations/${run.id}`)
@@ -155,7 +178,30 @@ export function createSimulationRouter(engine: SimulatorClient = simulatorClient
       user.id,
       user.role === "admin",
     );
-    const result = await engine.run(run.scenarioSnapshot);
+    emitRunEvent({
+      type: "simulation.run.started",
+      runId: run.id,
+      ownerId: user.id,
+      detail: "replay",
+    });
+    let result;
+    try {
+      result = await engine.run(run.scenarioSnapshot);
+    } catch (error) {
+      emitRunEvent({
+        type: "simulation.run.failed",
+        runId: run.id,
+        ownerId: user.id,
+        detail: error instanceof Error ? error.message : "unknown",
+      });
+      throw error;
+    }
+    emitRunEvent({
+      type: "simulation.run.completed",
+      runId: run.id,
+      ownerId: user.id,
+      detail: "replay",
+    });
     const originalHash = run.result.baseline.output_sha256;
     const replayedHash = result.baseline.output_sha256;
     res.status(200).json({

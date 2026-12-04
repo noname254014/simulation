@@ -19,7 +19,7 @@ export function createApp(engine: SimulatorClient = simulatorClient) {
 
   if (process.env.NODE_ENV === "production") {
     const webDist = path.resolve(
-      process.env.WEB_DIST ?? path.join(process.cwd(), "apps", "web", "dist"),
+      process.env.WEB_DIST ?? path.join(process.cwd(), "frontend", "web", "dist"),
     );
     if (existsSync(webDist)) {
       app.use(express.static(webDist, { index: false, maxAge: "1h" }));

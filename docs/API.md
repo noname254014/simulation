@@ -8,7 +8,7 @@ API local có prefix `/api/v1`; JSON lỗi dùng `application/problem+json` vớ
 - Đăng nhập tạo cookie `hcos_session` HttpOnly, SameSite=Strict; MongoDB chỉ lưu SHA-256 của token và tự hết hạn phiên bằng TTL index.
 - `viewer`: đọc dữ liệu được phép; `analyst`: tạo/sửa/xóa kịch bản và chạy/replay mô phỏng; `admin`: quyền analyst cùng quản lý người dùng/toàn bộ dữ liệu.
 - Admin đầu tiên được tạo qua `npm run db:seed-admin` với `ADMIN_EMAIL` và `ADMIN_PASSWORD` truyền bằng biến môi trường.
-- Không có Redis trong cấu hình local hiện tại; MongoDB lưu phiên. Không có Docker.
+- Phiên vẫn lưu trong MongoDB (TTL index). Redis là **tùy chọn**: đặt `REDIS_URL` để bật pub/sub đồng bộ sự kiện WebSocket giữa nhiều instance API và báo `redis:"ok"` trong `/health`; không đặt thì API chạy hoàn toàn trên MongoDB.
 
 ## Điểm cuối
 
@@ -33,6 +33,18 @@ API local có prefix `/api/v1`; JSON lỗi dùng `application/problem+json` vớ
 | POST | `/simulations/:id/replay` | analyst/admin, chủ sở hữu hoặc admin | 200 | 400, 401, 403, 404, 429, 503 |
 | GET | `/admin/users`, `/admin/audit` | admin | 200 | 401, 403 |
 | PATCH | `/admin/users/:id/role` | admin | 200 | 400, 401, 403, 409, 422 |
+
+## WebSocket `/ws`
+
+Endpoint realtime ngoài prefix REST, dùng chung HTTP server của API. Client kết nối `ws://<host>:4000/ws` kèm cookie `hcos_session` (trình duyệt tự gửi cookie same-origin). Sau khi xác thực server gửi `{"type":"connection.ready"}` rồi broadcast các sự kiện vòng đời lượt chạy tới mọi client đã đăng nhập:
+
+| type | Ý nghĩa |
+|---|---|
+| `simulation.run.started` | Run bắt đầu (trường `detail:"replay"` khi là replay) |
+| `simulation.run.completed` | Run hoàn tất, có `runId` |
+| `simulation.run.failed` | Run lỗi, `detail` chứa thông báo lỗi |
+
+Khi `REDIS_URL` được cấu hình, các sự kiện được publish qua channel `hcos:run-events` để nhiều instance API nhận cùng sự kiện; mỗi event có `origin` (instance id) để tránh echo.
 
 `POST /scenarios` nhận `{ "name", "description", "inputs" }`. `POST /simulations` nhận `{ "scenarioId" }`; kết quả chạy được lưu thành resource và trả `Location`. Dùng `PATCH` để cập nhật một phần và `DELETE` để xóa; kịch bản có lượt chạy bị từ chối xóa bằng 409.
 

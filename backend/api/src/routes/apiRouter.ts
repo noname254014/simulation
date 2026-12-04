@@ -8,6 +8,7 @@ import { createDataRouter } from "./dataRoutes.js";
 import { createScenarioRouter } from "./scenarioRoutes.js";
 import { createSimulationRouter } from "./simulationRoutes.js";
 import { simulatorClient, type SimulatorClient } from "../services/simulatorClient.js";
+import { redisStatus } from "../lib/redis.js";
 
 export function createApiRouter(engine: SimulatorClient = simulatorClient) {
   const router = Router();
@@ -23,6 +24,7 @@ export function createApiRouter(engine: SimulatorClient = simulatorClient) {
       service: "hanoi-city-os-api",
       database: "connected",
       simulator: simulator.status,
+      redis: await redisStatus(),
     });
   });
 

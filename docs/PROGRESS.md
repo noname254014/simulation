@@ -33,18 +33,27 @@
 | MOD-IMP: đường cong độ sâu → hệ số tác động theo nhóm xe (PCU), lọc hysteresis bất đối xứng, ánh xạ ô thủy văn → cạnh đường | Đã có, có test; **tham số unverified_placeholder** |
 | Replay tất định (dataset hash + code hash), so sánh hai run | Đã có, có test |
 | Prototype cũ: HTTP server + auth SQLite/InMemory (chế độ standalone `python backend/python/server.py`) | Giữ lại để bảo toàn test |
+| `metrics.py` — GEH, RMSE, MAE, MAPE, bias, Nash-Sutcliffe, sensitivity OAT (§12) | Đã có, có test |
+| `assignment.py` — BPR, AON, MSA/User-equilibrium, system optimum, Wardrop gap (§4) | Đã có, có test; đường đi liệt kê sẵn, mạng nhỏ |
+| `signals.py` — Webster green split + uniform delay (§5.2, rút gọn) | Đã có, có test; chưa có max-pressure/actuated |
+| `flood2d.py` — khuếch tán 2-D đơn giản hóa (§7.5 rút gọn, không momentum) | Đã có, có test |
+| `optimize.py` — PID velocity form + SPSA calibration (§11) | Đã có, có test |
+| `resilience.py` — Bruneau triangle R + 4 chiều (§15.2) | Đã có, có test |
 
 ### 2.4. Kiểm thử hiện có
 
 - `npm run build`: pass (API + SPA). `npm test`: 1 integration suite pass trên MongoDB (DB `*_test` ngẫu nhiên).
-- Python: **59 tests pass** (`backend/python/tests/`).
+- Python: **87 tests pass** (`backend/python/tests/` — 59 cũ + 28 mới cho metrics/assignment/signals/flood2d/optimize/resilience).
+- WebSocket `/ws`: đã kiểm chứng end-to-end (đăng ký → cookie → connect → nhận `simulation.run.started/completed`). Redis ở chế độ `disabled` khi không có `REDIS_URL`; `/health` báo `redis:"disabled"|"ok"|"error"`.
 
 ## 3. Chưa làm / không làm (theo đặc tả)
 
 ### 3.1. Hạ tầng và vận hành
 
-- Chưa: Redis, WebSocket `/ws`, TLS/reverse proxy, deploy Internet, migration/backup policy, email verification/password reset, Docker Compose, CI pipeline.
-- Chưa: các service City OS đích (`svc-api` NestJS, `svc-ingest`, `svc-sim`, `svc-cortex`), MySQL `hcos_core`/`hcos_ingest`, event bus Redis Streams, OS shell Next.js.
+- Chưa: TLS/reverse proxy, deploy Internet, migration/backup policy, email verification/password reset, Docker Compose, CI pipeline.
+- Redis: **đã có tích hợp tùy chọn** (`REDIS_URL`) cho pub/sub sự kiện WebSocket giữa nhiều instance; phiên đăng nhập vẫn ở MongoDB. Chưa dùng Redis cho session store/cache chính.
+- WebSocket `/ws`: **đã có** — broadcast vòng đời run (started/completed/failed) cho client đã xác thực bằng session cookie.
+- Chưa: các service City OS đích (`svc-api` NestJS, `svc-ingest`, `svc-sim`, `svc-cortex`), MySQL `hcos_core`/`hcos_ingest`, event bus Redis Streams đầy đủ, OS shell Next.js.
 
 ### 3.2. Dữ liệu
 
@@ -73,13 +82,13 @@
 | §3.7 | Vi mô IDM + MOBIL | **Chưa** | – |
 | §3.8 | Mô hình nhu cầu đi lại | **Chưa** | Chỉ có demand đơn giản + hệ số keyed theo seed |
 | §3.9 | Đại lượng dẫn xuất (vận tốc, lưu lượng) | **Đã (một phần)** | Tốc độ trung bình theo cell/link, flow |
-| §4 | Wardrop, BPR, UE vs SO, Price of Anarchy, bộ trò chơi | **Chưa** | – |
-| §5 | Tín hiệu: Webster, max-pressure, sóng xanh | **Chưa** | – |
+| §4 | Wardrop, BPR, UE vs SO, Price of Anarchy, bộ trò chơi | **Một phần** | `assignment.py`: BPR, AON, MSA/UE, SO, Wardrop gap có test; **chưa** PoA, bộ trò chơi, phân bổ gần-động trong vòng lặp |
+| §5 | Tín hiệu: Webster, max-pressure, sóng xanh | **Một phần** | `signals.py`: Webster green split + uniform delay; **chưa** max-pressure, thích nghi, sóng xanh |
 | §6 | Metro: dwell, M/M/c, logit chuyển phương thức, MILP | **Chưa** | – |
 | §7.2 | Cưỡng bức mưa | **Đã (một phần)** | IDF alternating-block; chưa có các dạng mưa khác của MOD-WX |
 | §7.3 | SCS-CN mưa → dòng chảy | **Đã** | `hydrology.py`, có mixed CN |
 | §7.4 | Flood-lite kho chứa–tràn–chuyển động học | **Đã** | `run_flood_lite`, cân bằng khối lượng, CFL |
-| §7.5 | Ngập khuếch tán 2D, thích nghi Δt | **Chưa** | – |
+| §7.5 | Ngập khuếch tán 2D, thích nghi Δt | **Một phần** | `flood2d.py`: diffusion tuyến tính FTCS + kiểm ổn định; **chưa** shallow-water đầy đủ, thích nghi Δt |
 | §7.6 | Manning thoát nước + trạm bơm | **Đã** | `full_pipe_manning_flow`, `pump_power_w`, hysteresis |
 | §7.7 | Ánh xạ ô thủy văn → cạnh mạng | **Đã (synthetic)** | `impact.py` trọng số tổng hợp |
 | §7.8 | Streeter–Phelps chất lượng nước | **Chưa** | – |
@@ -87,14 +96,14 @@
 | §8.4–8.6 | Cascade Motter–Lai, chỉ số Rc, hazard→impact | **Chưa** | – |
 | §9 | Lưới điện DC, PTDF/LODF, pin Li-ion | **Chưa** (T2/P10) | – |
 | §10 | Chất lượng không khí (plume Gauss, NO–NO₂–O₃, AQI) | **Chưa** (T2/P10) | – |
-| §11 | Tối ưu hóa: PID, SPSA/Nelder–Mead, MPC, ε-constraint, NSGA-II | **Chưa** | – |
-| §12 | VVUQ, kiểm chứng/nghiệm số, GEH/RMSE, Monte Carlo, đồng hóa | **Chưa** | Hiện chỉ có replay hash + so sánh run, chưa phải bộ validation |
+| §11 | Tối ưu hóa: PID, SPSA/Nelder–Mead, MPC, ε-constraint, NSGA-II | **Một phần** | `optimize.py`: PID velocity form + SPSA; **chưa** Nelder–Mead, MPC, đa mục tiêu |
+| §12 | VVUQ, kiểm chứng/nghiệm số, GEH/RMSE, Monte Carlo, đồng hóa | **Một phần** | `metrics.py`: GEH/RMSE/MAE/MAPE/bias/NSE + sensitivity OAT; **chưa** MMS/GCI, Monte Carlo, đồng hóa dữ liệu |
 | §13 | Bất biến INV-01…20 và cổng chấp nhận | **Chưa** | – |
 | §14 | Toán Cortex/AI: R-GCN, LinUCB, CMDP/CPO, shield, conformal, OOD | **Chưa** (P7) | – |
-| §15 | Phục hồi Bruneau, percolation, k-core, SI/SIR, viability | **Chưa** | – |
+| §15 | Phục hồi Bruneau, percolation, k-core, SI/SIR, viability | **Một phần** | `resilience.py`: Bruneau triangle R + 4 chiều; **chưa** percolation/k-core/SIR/viability |
 | §16 | Danh mục thuật toán / bài toán mở | Tham chiếu | – |
 
-**Kết luận toán-lý:** khoảng **10/26 mục mô hình** của đặc tả đã có triển khai ở mức prototype (CTM, SCS-CN, IDF, Flood-lite, Manning/bơm, impact hysteresis). Tất cả đều trên **dữ liệu và tham số synthetic**, chưa hiệu chuẩn, chưa có bất biến INV-* hay bộ kiểm chứng VVUQ của đặc tả. Phần lớn đặc tả (game theory, tín hiệu, metro, điện, không khí, tối ưu, AI, resilience, sector packs P11–P13) **chưa bắt đầu triển khai**.
+**Kết luận toán-lý:** khoảng **15/26 mục mô hình** của đặc tả đã có triển khai ở mức prototype hoặc rút gọn (CTM, SCS-CN, IDF, Flood-lite, Manning/bơm, impact hysteresis, metrics §12, assignment §4, Webster §5, diffusion 2-D §7.5, PID/SPSA §11, Bruneau §15). Tất cả đều trên **dữ liệu và tham số synthetic**, chưa hiệu chuẩn, chưa có bất biến INV-* hay bộ kiểm chứng VVUQ đầy đủ. Các mục có triển khai chỉ là phiên bản rút gọn so với đặc tả (ví dụ diffusion tuyến tính thay shallow-water đầy đủ; Webster uniform delay thiếu thành phần random/oversaturation). Phần còn lại chưa bắt đầu: §3.7 IDM/MOBIL, §3.8 demand, §6 metro, §7.8 Streeter–Phelps, §8.4–8.6 cascade, §9 điện, §10 không khí, §14 Cortex/AI, sector packs P11–P13 và phần lớn §12/§15.
 
 ## 5. Việc tiếp theo hợp lý
 
