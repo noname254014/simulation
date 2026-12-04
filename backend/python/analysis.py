@@ -34,6 +34,7 @@ import impact as impact_mod  # noqa: F401 (used indirectly via multirate_couplin
 import invariants
 import metro as metro_mod
 import metrics as metrics_mod
+import microscopic
 import mms
 import multirate
 import multirate_coupling
@@ -65,12 +66,16 @@ VALID_MODULES = (
     "stackelberg",
     "sir",
     "coupled_demand",
+    "metro",
+    "microscopic",
+    "micro_macro",
     "multirate",
     "equilibrium",
     "chemistry",
     "assimilation",
     "shallowwater",
     "power_dispatch",
+    "liion_battery",
     "max_pressure",
     "viability2d",
     "shield",
@@ -85,6 +90,21 @@ VALID_MODULES = (
     "rgcn",
     "sectorpack",
     "invariant_extras",
+    "probe_check",
+    "waternet",
+    "hazard",
+    "vulnerability",
+    "economy",
+    "supply",
+    "emergency",
+    "telecom",
+    "health",
+    "stresspack",
+    "bandit",
+    "conformal",
+    "mpc",
+    "waterquality",
+    "monitoring",
 )
 
 MAX_MODULES = len(VALID_MODULES)
@@ -150,12 +170,60 @@ def _analysis_assignment(scenario: dict[str, Any], params: dict[str, Any]) -> di
     ue_cost = results["ue"]["total_user_cost_s_vph"]
     so_cost = results["so"]["total_user_cost_s_vph"]
     poa = games.price_of_anarchy(ue_cost, so_cost) if so_cost > 0 else None
+    inv = {}
+    for method in ("aon", "ue", "so"):
+        r = results[method]
+        inv[method] = {
+            "od_conservation": invariants.check_od_flow_conservation(
+                demands, r["path_flows_vph"]
+            ),
+            "wardrop_gap": invariants.check_wardrop_gap(
+                float(r.get("relative_gap", float("nan")))
+            ),
+        }
+    # §4.2 near-dynamic epochs: BPR cost feedback on share-implied flows
+    dyn_state: dict[str, Any] = {}
+    dyn_epochs = int(params.get("asg_epochs", 5))
+    dyn_trace = []
+    closed_id = scenario.get("closed_link_id")
+    for _ in range(dyn_epochs):
+        flows_now: dict[str, float] = {}
+        for od in demands:
+            for p in paths:
+                if p["od"] != od["id"]:
+                    continue
+                s = dyn_state.get("shares", {}).get(od["id"], {}).get(
+                    p["path_index"], 0.0)
+                for lid in p["links"]:
+                    flows_now[lid] = flows_now.get(lid, 0.0) + \
+                        float(od["demand_vph"]) * s
+        cost_map = {}
+        for lid, link in links.items():
+            if lid == closed_id:
+                cost_map[lid] = float("inf")
+            else:
+                cost_map[lid] = assignment.bpr_time(
+                    link["free_flow_s"], link["capacity_vph"],
+                    flows_now.get(lid, 0.0),
+                    alpha=link.get("alpha", 0.15), beta=link.get("beta", 4.0))
+        out = assignment.dynamic_asg_epoch(demands, paths, cost_map, dyn_state)
+        dyn_state = out["state"]
+        dyn_trace.append({"excess_cost_gap": out["excess_cost_gap"],
+                          "shares": out["shares"]})
     return {
         "demands_vph": demands,
         "paths": [{"od": p["od"], "path_index": p["path_index"], "links": p["links"]} for p in paths],
         "results": results,
+        "invariants": inv,
         "price_of_anarchy": poa,
         "poa_bound_degree4": games.poa_bound(4),
+        "dynamic_asg": {
+            "epochs": dyn_epochs,
+            "trace": dyn_trace,
+            "final_gap": dyn_trace[-1]["excess_cost_gap"] if dyn_trace else None,
+            "note": ("§4.2 epoch ASG: BPR cost feedback + replicate share "
+                     "update; path set fixed (no tree re-enumeration). U."),
+        },
         "note": (
             "Static assignment on corridor + synthetic bypass (U). "
             "PoA bound applies to static splittable games only, not the CTM run."
@@ -600,8 +668,19 @@ def _analysis_chemistry(scenario: dict[str, Any], run: dict[str, Any], params: d
         k2=float(cp.get("k2", 0.02)),
         nox_source_ppb_per_min=float(cp.get("nox_source_ppb_per_min", 0.0)),
         o3_deposition_per_min=float(cp.get("o3_deposition_per_min", 0.0)),
+        voc_ppb=float(cp.get("voc_ppb", 0.0)),
+        k3_voc_per_ppb_min=float(cp.get("k3_voc_per_ppb_min", 0.02)),
     )
     out["series"] = out["series"][:: max(1, len(out["series"]) // 30)]
+    if cp.get("isopleth", False):
+        voc_levels = cp.get("isopleth_voc_levels", [0.0, 50.0, 100.0, 200.0])
+        nox_levels = cp.get("isopleth_nox_levels", [0.0, 0.5, 1.0, 2.0])
+        out["isopleth"] = chemistry.o3_isopleth(
+            [float(v) for v in voc_levels],
+            [float(v) for v in nox_levels],
+            t_end_min=float(cp.get("isopleth_t_end_min", 360.0)),
+            dt_min=float(cp.get("isopleth_dt_min", 0.2)),
+        )
     return out
 
 
@@ -771,7 +850,22 @@ def _analysis_shallowwater2d(scenario: dict[str, Any], run: dict[str, Any], para
         dy=float(sp.get("dy", 25.0)),
         h_left=float(sp.get("h_left", 1.5)),
         h_right=float(sp.get("h_right", 0.3)),
+        split_x=float(sp.get("split_x", 0.5)),
         t_end=float(sp.get("t_end", 10.0)),
+        cfl=float(sp.get("cfl", 0.4)),
+        sample_every=int(sp.get("sample_every", 25)),
+        bed_elevation_m=sp.get("bed_elevation_m"),
+        include_depth_snapshots=sp.get("include_depth_snapshots", False),
+        manning_n=sp.get("manning_n"),
+        rainfall_mm_per_hour=sp.get("rainfall_mm_per_hour", 0.0),
+        infiltration_mm_per_hour=sp.get("infiltration_mm_per_hour", 0.0),
+        rainfall_schedule=sp.get("rainfall_schedule"),
+        infiltration_schedule=sp.get("infiltration_schedule"),
+        initial_surface_elevation_m=(
+            float(sp["initial_surface_elevation_m"])
+            if sp.get("initial_surface_elevation_m") is not None
+            else None
+        ),
     )
 
 
@@ -1070,6 +1164,661 @@ def _analysis_invariant_extras(scenario: dict[str, Any], run: dict[str, Any], pa
     }
 
 
+def _analysis_metro(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    mp = params.get("metro", {}) if isinstance(params.get("metro"), dict) else {}
+    dwell = metro_mod.dwell_time(
+        float(mp.get("boardings", 120.0)),
+        float(mp.get("alightings", 100.0)),
+        n_doors=int(mp.get("n_doors", 4)),
+    )
+    bq = metro_mod.batch_queue(
+        arrival_rate=float(mp.get("arrival_rate_pax_s", 0.05)),
+        headway=float(mp.get("headway_s", 300.0)),
+        residual_capacity=float(mp.get("residual_capacity_pax", 200.0)),
+        n_trains=int(mp.get("n_trains", 6)),
+    )
+    erlang = metro_mod.erlang_c(
+        lam=float(mp.get("erlang_lam", 0.2)),
+        mu=float(mp.get("erlang_mu", 0.25)),
+        c=int(mp.get("erlang_c", 2)),
+    )
+    costs = mp.get("mode_costs") or {"metro": 20.0, "bus": 30.0, "motorcycle": 25.0}
+    logit = metro_mod.logit_mode_shares(
+        {m: float(c) for m, c in costs.items()},
+        theta=float(mp.get("logit_theta", 0.08)),
+    )
+    shift = metro_mod.metro_to_road_shift(
+        pax_demand=float(mp.get("pax_demand_per_hour", 2000.0)),
+        base_shares=mp.get("base_shares") or {"metro": 0.4, "bus": 0.2, "motorcycle": 0.4},
+        disrupted_shares=mp.get("disrupted_shares") or {"metro": 0.1, "bus": 0.25, "motorcycle": 0.65},
+        occupancy=mp.get("occupancy") or {"bus": 40.0, "motorcycle": 1.3},
+    )
+    cascade = metro_mod.line_cascade(
+        capacities=[float(v) for v in (mp.get("line_capacities") or [1200.0, 1500.0, 900.0])],
+        loads=[float(v) for v in (mp.get("line_loads") or [800.0, 1000.0, 950.0])],
+        disrupted=int(mp.get("disrupted_line", 2)),
+        phi=float(mp.get("cascade_phi", 0.6)),
+    )
+    return {
+        "dwell_time_s": dwell,
+        "batch_queue": bq,
+        "erlang_c": erlang,
+        "logit_mode_shares": logit,
+        "metro_to_road_shift": shift,
+        "line_cascade": cascade,
+        "note": "Mesoscopic metro primitives; capacities/headways synthetic U (EV-025).",
+    }
+
+
+def _analysis_microscopic(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    mp = params.get("microscopic", {}) if isinstance(params.get("microscopic"), dict) else {}
+    leader = mp.get("leader_speed_profile") or mp.get("leader_speed_mps", 10.0)
+    sim = microscopic.simulate_platoon(
+        n_vehicles=int(mp.get("n_vehicles", 20)),
+        link_length_m=float(mp.get("link_length_m", 500.0)),
+        duration_s=float(mp.get("duration_s", 60.0)),
+        leader_speed_mps=leader,
+        dt=float(mp.get("dt_s", 0.5)),
+        spacing_m=mp.get("spacing_m"),
+        params=mp.get("idm_params"),
+        detector_x_m=mp.get("detector_x_m"),
+    )
+    # cross-check: IDM equilibrium flow at free speed vs CTM link capacity
+    v_free = float(mp.get("equilibrium_speed_mps", 10.0))
+    eq_flow = microscopic.idm_equilibrium_flow(v_free)
+    jam = microscopic.idm_jam_density()
+    return {
+        "platoon": {
+            k: v for k, v in sim.items() if k != "series"
+        } | {"series_head": sim["series"][:5], "series_tail": sim["series"][-5:]},
+        "equilibrium_flow_veh_per_h": eq_flow,
+        "equilibrium_speed_mps": v_free,
+        "jam_density_veh_per_km": jam,
+        "note": "IDM platoon + equilibrium FD probe; parameters synthetic U (ASM-13).",
+    }
+
+
+def _analysis_micro_macro(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    mp = params.get("micro_macro", {}) if isinstance(params.get("micro_macro"), dict) else {}
+    link_ids = mp.get("link_ids")
+    links = [l for l in _LINKS if link_ids is None or l["id"] in link_ids]
+    if not links:
+        raise ValueError("micro_macro.link_ids matched no network links.")
+    idm_params = mp.get("idm_params") if isinstance(mp.get("idm_params"), dict) else None
+    n_points = int(mp.get("n_points", 9))
+    comparisons = [
+        microscopic.compare_fundamental_diagrams(l, n_points=n_points, idm_params=idm_params)
+        for l in links
+    ]
+
+    # Optional platoon verification: run simulate_platoon at one matched
+    # density on the link with the largest FD discrepancy and compare the
+    # measured mean speed against the IDM analytic prediction.
+    platoon_check = None
+    if mp.get("platoon_check", True):
+        worst = max(comparisons, key=lambda c: c["mean_abs_diff_mps"] or 0.0)
+        link = next(l for l in links if l["id"] == worst["link_id"])
+        k_jam = min(
+            float(link["jam_density_pcu_per_km_per_lane"]) / 1000.0,
+            microscopic.idm_jam_density(idm_params) / 1000.0,
+        )
+        k_check = 0.6 * k_jam
+        spacing = 1.0 / k_check - float(microscopic.DEFAULT_IDM["l_veh"])
+        v_pred = microscopic.idm_equilibrium_speed_at_density(k_check, idm_params)
+        if v_pred is not None and v_pred > 0.5:
+            n_veh = 12
+            pitch = spacing + float(microscopic.DEFAULT_IDM["l_veh"])
+            link_len = pitch * (n_veh - 1) + 4.0 * float(microscopic.DEFAULT_IDM["l_veh"])
+            sim = microscopic.simulate_platoon(
+                n_vehicles=n_veh,
+                link_length_m=link_len,
+                duration_s=60.0,
+                leader_speed_mps=v_pred,
+                spacing_m=spacing,
+                params=idm_params,
+            )
+            # use the second half of the series to skip the initial transient
+            pts = [p for p in sim["series"] if p["n_on_link"] > 0]
+            tail = pts[len(pts) // 2 :] or pts
+            measured = sum(p["mean_speed_mps"] for p in tail) / len(tail)
+            platoon_check = {
+                "link_id": link["id"],
+                "density_pcu_per_km_per_lane": round(k_check * 1000.0, 3),
+                "predicted_speed_mps": round(v_pred, 4),
+                "measured_mean_speed_mps": round(measured, 4),
+                "speed_ratio": round(measured / v_pred, 4),
+                "overlap_steps": sim["overlap_steps"],
+            }
+
+    return {
+        "links": comparisons,
+        "worst_link": max(comparisons, key=lambda c: c["mean_abs_diff_mps"] or 0.0)["link_id"],
+        "platoon_check": platoon_check,
+        "note": "CTM triangular FD vs IDM equilibrium FD per link, plus an "
+        "optional simulate_platoon verification at one density. Diagnostic "
+        "only — no flux matching into run_scenario yet; U parameters.",
+    }
+
+
+def _analysis_liion(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    lp = params.get("liion", {}) if isinstance(params.get("liion"), dict) else {}
+    profile = lp.get("current_profile_a")
+    if profile is None:
+        # default synthetic duty cycle: 10 steps discharge + 10 steps charge at 0.2C
+        profile = [1.0] * 10 + [-1.0] * 10
+    sim = powergrid.liion_battery_simulate(
+        [float(i) for i in profile],
+        capacity_ah=float(lp.get("capacity_ah", 5.0)),
+        r0_ohm=float(lp.get("r0_ohm", 0.05)),
+        v_min_v=float(lp.get("v_min_v", 2.5)),
+        v_max_v=float(lp.get("v_max_v", 4.25)),
+        c_rate_max=float(lp.get("c_rate_max", 1.0)),
+        soc0=float(lp.get("soc0", 0.8)),
+        dt_h=float(lp.get("dt_h", 0.25)),
+        eta_coulombic=float(lp.get("eta_coulombic", 0.999)),
+    )
+    return {
+        "ocv_table": [list(p) for p in powergrid.LION_OCV_SOC],
+        "simulation": sim,
+        "n_steps": len(sim["steps"]),
+        "final_soc": sim["final_soc"],
+        "discharge_energy_wh": sim["discharge_energy_wh"],
+        "charge_energy_wh": sim["charge_energy_wh"],
+        "roundtrip_efficiency": sim["roundtrip_efficiency"],
+        "cutoff": {"at": sim["cutoff_at"], "reason": sim["cutoff_reason"]},
+        "note": sim["note"],
+    }
+
+
+def _analysis_probe_check(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    """Compare an ingested ``link_probe`` series against the stored run.
+
+    Two comparisons are reported:
+    - ``per_link``: probe mean speed per link vs the run's final-state link
+      ``average_speed_kmh`` (always available).
+    - ``temporal``: per-minute probe speeds vs ``series[].link_speeds_kmh``
+      when the run stores per-minute per-link speeds; probe minute ``m``
+      (0-based interval) is matched to the snapshot at end-of-minute
+      ``m + 1`` (U semantics — probe interval alignment is approximate).
+    """
+    import ingest as ingest_mod
+
+    pp = params.get("probe", {}) if isinstance(params.get("probe"), dict) else {}
+    ingest_id = pp.get("ingest_id")
+    if not isinstance(ingest_id, str) or not ingest_id:
+        return {
+            "skipped": True,
+            "reason": "params.probe.ingest_id not provided; nothing to compare.",
+        }
+    record = ingest_mod.load_ingest(ingest_id)
+    if record is None:
+        raise ValueError(f"probe_check: ingest {ingest_id!r} not found in inbox.")
+    if record.get("kind") != "link_probe":
+        raise ValueError(
+            f"probe_check: ingest kind is {record.get('kind')!r}, expected 'link_probe'."
+        )
+    series_pts = (record.get("normalized") or {}).get("series") or []
+    if not series_pts:
+        raise ValueError("probe_check: link_probe series is empty.")
+
+    duration_min = float(scenario.get("duration_minutes", 0) or 0)
+    traffic = run.get("baseline", run) if isinstance(run, dict) else {}
+    sim_links = {
+        l["id"]: l for l in (traffic.get("links") or []) if isinstance(l, dict)
+    }
+
+    by_link: dict[str, list[float]] = {}
+    out_of_range = 0
+    for p in series_pts:
+        minute = float(p["minute"])
+        if duration_min and (minute < 0 or minute >= duration_min):
+            out_of_range += 1
+            continue
+        by_link.setdefault(p["link_id"], []).append(float(p["speed_kmh"]))
+
+    rows = []
+    for link_id in sorted(by_link):
+        speeds = by_link[link_id]
+        probe_mean = sum(speeds) / len(speeds)
+        sim = sim_links.get(link_id)
+        sim_speed = (
+            float(sim["average_speed_kmh"])
+            if sim is not None and isinstance(sim.get("average_speed_kmh"), (int, float))
+            else None
+        )
+        rows.append(
+            {
+                "link_id": link_id,
+                "n_observations": len(speeds),
+                "probe_mean_speed_kmh": round(probe_mean, 3),
+                "sim_mean_speed_kmh": round(sim_speed, 3) if sim_speed is not None else None,
+                "abs_error_kmh": (
+                    round(abs(probe_mean - sim_speed), 3)
+                    if sim_speed is not None
+                    else None
+                ),
+            }
+        )
+    compared = [r for r in rows if r["abs_error_kmh"] is not None]
+    errors = [r["abs_error_kmh"] for r in compared]
+    mae = sum(errors) / len(errors) if errors else None
+    rmse = (
+        math.sqrt(sum(e * e for e in errors) / len(errors)) if errors else None
+    )
+
+    # Temporal comparison against per-minute per-link speeds, when present.
+    temporal = None
+    run_series = traffic.get("series") or []
+    speed_by_minute: dict[int, dict[str, float]] = {}
+    for snap in run_series:
+        if not isinstance(snap, dict):
+            continue
+        ls = snap.get("link_speeds_kmh")
+        if isinstance(ls, dict):
+            try:
+                speed_by_minute[int(round(float(snap["minute"])))] = {
+                    str(k): float(v) for k, v in ls.items()
+                }
+            except (KeyError, TypeError, ValueError):
+                continue
+    if speed_by_minute:
+        t_errors: dict[str, list[float]] = {}
+        t_unmatched = 0
+        t_out_of_range = 0
+        for p in series_pts:
+            minute = float(p["minute"])
+            if duration_min and (minute < 0 or minute >= duration_min):
+                continue
+            snap = speed_by_minute.get(int(round(minute)) + 1)
+            if snap is None:
+                if 0 <= minute < duration_min:
+                    t_unmatched += 1
+                else:
+                    t_out_of_range += 1
+                continue
+            sim_v = snap.get(p["link_id"])
+            if sim_v is None:
+                t_unmatched += 1
+                continue
+            t_errors.setdefault(p["link_id"], []).append(
+                abs(float(p["speed_kmh"]) - sim_v)
+            )
+        t_rows = []
+        all_t_errors = []
+        for link_id in sorted(t_errors):
+            es = t_errors[link_id]
+            all_t_errors.extend(es)
+            t_rows.append(
+                {
+                    "link_id": link_id,
+                    "n_matched": len(es),
+                    "mae_kmh": round(sum(es) / len(es), 3),
+                    "rmse_kmh": round(
+                        math.sqrt(sum(e * e for e in es) / len(es)), 3
+                    ),
+                }
+            )
+        temporal = {
+            "per_link": t_rows,
+            "mae_kmh": (
+                round(sum(all_t_errors) / len(all_t_errors), 3)
+                if all_t_errors
+                else None
+            ),
+            "n_matched": sum(len(v) for v in t_errors.values()),
+            "n_unmatched": t_unmatched,
+            "note": (
+                "Probe minute m (0-based) matched to end-of-minute snapshot "
+                "m+1; interval alignment is approximate (U semantics)."
+            ),
+        }
+
+    return {
+        "ingest_id": ingest_id,
+        "n_probe_points": len(series_pts),
+        "n_out_of_range": out_of_range,
+        "per_link": rows,
+        "mae_kmh": round(mae, 3) if mae is not None else None,
+        "rmse_kmh": round(rmse, 3) if rmse is not None else None,
+        "n_links_compared": len(compared),
+        "n_links_missing_in_run": len(rows) - len(compared),
+        "temporal": temporal,
+        "note": (
+            "per_link: probe mean speed vs simulated final-state link speed. "
+            "temporal: per-minute probe vs series link_speeds_kmh when "
+            "available. Diagnostic only — probe data is unverified (U); "
+            "not a calibration result."
+        ),
+    }
+
+
+def _analysis_waternet(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    """WTR sector-pack lite: solve a Hazen-Williams water network.
+
+    ``params.waternet`` may carry ``nodes``/``links`` overrides; defaults to
+    the built-in synthetic Hanoi-lite trunk network.
+    """
+    import waternet as waternet_mod
+
+    wp = params.get("waternet", {}) if isinstance(params.get("waternet"), dict) else {}
+    if isinstance(wp.get("nodes"), list) and isinstance(wp.get("links"), list):
+        nodes, links = wp["nodes"], wp["links"]
+    else:
+        nodes, links = waternet_mod.default_hanoi_lite_network()
+    result = waternet_mod.solve_network(nodes, links)
+    result["source"] = "params.waternet" if wp.get("nodes") else "default_hanoi_lite"
+    return result
+
+
+def _analysis_hazard(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    """HAZ-lite: fragility/depth-damage on flood_lite output.
+
+    ``params.hazard.assets`` may override the synthetic inventory.
+    """
+    import hazard as hazard_mod
+
+    flood = run.get("flood_lite") or {}
+    if not flood.get("series") and not flood.get("peak_depths_by_cell_m"):
+        raise ValueError("hazard: run has no flood_lite depth data.")
+    hp = params.get("hazard", {}) if isinstance(params.get("hazard"), dict) else {}
+    assets = hp.get("assets")
+    return hazard_mod.hazard_assessment(
+        flood, assets if isinstance(assets, list) else None
+    )
+
+
+def _analysis_vulnerability(scenario, run, params):
+    """VUL-lite: damage states, activity flags, repair queue."""
+    import vulnerability as vuln_mod
+    vp = params.get("vulnerability", {}) if isinstance(params.get("vulnerability"), dict) else {}
+    assets = vp.get("assets") if isinstance(vp.get("assets"), list) else [
+        {"id": "pump_station", "damage": 0.4, "repair_hours": 8,
+         "hazard_intensity": 2.0, "fragility_theta": 1.5, "fragility_beta": 0.5},
+        {"id": "substation", "damage": 0.1, "repair_hours": 12,
+         "hazard_intensity": 1.0, "fragility_theta": 2.0, "fragility_beta": 0.6},
+    ]
+    rows = []
+    for a in assets:
+        hz = vuln_mod.apply_hazard(
+            float(a.get("damage", 0.0)), float(a.get("hazard_intensity", 0.0)),
+            float(a.get("fragility_theta", 1.0)), float(a.get("fragility_beta", 0.5)))
+        rows.append({"id": a.get("id"), "damage_before": hz["damage_before"],
+                     "damage_after": hz["damage_after"],
+                     "activity_flag": hz["activity_flag_after"]})
+    queue = vuln_mod.repair_queue(assets, int(vp.get("crews", 2)))
+    return {"assets": rows, "repair_queue": queue,
+            "note": "VUL-lite: INV-18 monotone damage, U parameters."}
+
+
+def _analysis_economy(scenario, run, params):
+    """ECO-lite: IO Leontief inverse + un-operability (INV-19 rho<1)."""
+    import economy as eco_mod
+    ep = params.get("economy", {}) if isinstance(params.get("economy"), dict) else {}
+    a_coeff = ep.get("a_coeff")
+    if not (isinstance(a_coeff, list) and a_coeff):
+        a_coeff = [[0.2, 0.1, 0.0], [0.1, 0.2, 0.1], [0.0, 0.1, 0.2]]
+    demand = ep.get("final_demand") or [10.0] * len(a_coeff)
+    base = eco_mod.io_diim(a_coeff, demand)
+    shocked = None
+    shock_d = ep.get("shocked_demand")
+    if isinstance(shock_d, list) and len(shock_d) == len(demand):
+        shocked = eco_mod.shock_propagation(a_coeff, demand, shock_d)
+    sectors = ep.get("sectors") or ["agri", "ind", "serv"]
+    sl = ep.get("service_level") or {s: 1.0 for s in sectors[:len(a_coeff)]}
+    unop = eco_mod.unoperability(sectors[:len(a_coeff)], sl)
+    return {"io_diim": base, "shock_propagation": shocked,
+            "unoperability": unop,
+            "note": "ECO-lite: Leontief IO, INV-19 spectral check; U."}
+
+
+def _analysis_supply(scenario, run, params):
+    """SUP-lite: inventory conservation + rationing (INV-16)."""
+    import supply as sup_mod
+    sp = params.get("supply", {}) if isinstance(params.get("supply"), dict) else {}
+    nodes = sp.get("nodes") if isinstance(sp.get("nodes"), list) else [
+        {"id": "market_a", "stock": 50.0, "inflow": 20.0,
+         "demand": 30.0, "capacity": 200.0},
+        {"id": "market_b", "stock": 10.0, "inflow": 5.0,
+         "demand": 15.0, "capacity": 100.0},
+    ]
+    steps = int(sp.get("steps", 6))
+    rows = []
+    for nd in nodes:
+        traj = sup_mod.fill_rate_series(
+            float(nd.get("stock", 0.0)), float(nd.get("inflow", 0.0)),
+            float(nd.get("demand", 0.0)), float(nd.get("capacity", 100.0)),
+            steps)
+        rows.append({"id": nd.get("id"), "mean_fill_rate": traj["mean_fill_rate"],
+                     "final_stock": traj["final_stock"]})
+    demands = [float(n.get("demand", 0.0)) for n in nodes]
+    ration = sup_mod.rationing_allocate(
+        float(sp.get("scarce_stock", sum(demands) * 0.5)), demands,
+        sp.get("priorities"))
+    return {"nodes": rows, "rationing": ration,
+            "note": "SUP-lite: INV-16 conservation, U flows."}
+
+
+def _analysis_emergency(scenario, run, params):
+    """EMG-lite: response coverage, evacuation, shelter allocation."""
+    import emergency as emg_mod
+    ep = params.get("emergency", {}) if isinstance(params.get("emergency"), dict) else {}
+    requests = ep.get("requests") if isinstance(ep.get("requests"), list) else [
+        {"id": "r1", "travel_min": 8}, {"id": "r2", "travel_min": 25},
+        {"id": "r3", "travel_min": 45}, {"id": "r4", "travel_min": 60},
+    ]
+    cov = emg_mod.response_coverage(
+        requests, int(ep.get("responders", 2)),
+        float(ep.get("service_time_min", 15)),
+        float(ep.get("threshold_min", 90)))
+    evac = emg_mod.evacuation_capacity(
+        ep.get("exits") if isinstance(ep.get("exits"), list) else [
+            {"id": "main_gate", "width_m": 6.0},
+            {"id": "side_gate", "width_m": 3.0}],
+        int(ep.get("population", 2000)))
+    shelter = emg_mod.shelter_allocation(
+        ep.get("displaced") if isinstance(ep.get("displaced"), list) else [
+            {"id": "zone_n", "count": 800, "priority": 2},
+            {"id": "zone_s", "count": 600, "priority": 1}],
+        ep.get("shelters") if isinstance(ep.get("shelters"), list) else [
+            {"id": "school_1", "capacity": 500, "distance_km": 1.5},
+            {"id": "hall_2", "capacity": 700, "distance_km": 3.0}])
+    return {"response_coverage": cov, "evacuation": evac,
+            "shelter_allocation": shelter,
+            "note": "EMG-lite: deterministic FIFO approx; U."}
+
+
+def _analysis_telecom(scenario, run, params):
+    """TEL-lite: Erlang-B coverage x (1-blocking) + battery autonomy."""
+    import telecom as tel_mod
+    tp = params.get("telecom", {}) if isinstance(params.get("telecom"), dict) else {}
+    batt = tel_mod.battery_backup(
+        float(tp.get("battery_wh", 300.0)), float(tp.get("load_w", 100.0)),
+        float(tp.get("elapsed_min", 60.0)),
+        float(tp.get("damage_flag", 1.0)))
+    site = tel_mod.site_service_level(
+        float(tp.get("coverage_fraction", 0.95)),
+        float(tp.get("offered_erlangs", 4.0)),
+        int(tp.get("channels", 6)), battery=batt,
+        damage_flag=float(tp.get("damage_flag", 1.0)))
+    return {"battery": batt, "site": site,
+            "note": "TEL-lite: phi = coverage*(1-B)*power; U."}
+
+
+def _analysis_health(scenario, run, params):
+    """HLT-lite: admission rate + SIR epidemic trajectory."""
+    import health as hlt_mod
+    hp = params.get("health", {}) if isinstance(params.get("health"), dict) else {}
+    adm = hlt_mod.admission_rate(
+        float(hp.get("arrivals_per_hour", 25.0)), int(hp.get("beds", 10)),
+        float(hp.get("service_hours_per_case", 2.0)))
+    epi = None
+    if hp.get("epidemic"):
+        e = hp["epidemic"]
+        epi = hlt_mod.epidemic_trajectory(
+            float(e.get("s0", 0.99)), float(e.get("i0", 0.01)),
+            float(e.get("r0", 0.0)), float(e.get("beta", 0.4)),
+            float(e.get("gamma", 0.1)), int(e.get("days", 60)))
+    return {"admission": adm, "epidemic": epi,
+            "note": "HLT-lite: fluid-approx admission + deterministic SIR; U."}
+
+
+def _analysis_stresspack(scenario, run, params):
+    """STR-lite: extreme quantile, compound event, reverse stress."""
+    import stresspack as str_mod
+    sp = params.get("stresspack", {}) if isinstance(params.get("stresspack"), dict) else {}
+    quant = str_mod.extreme_quantile(
+        float(sp.get("mean", 100.0)), float(sp.get("sigma", 20.0)),
+        float(sp.get("return_period_years", 100.0)))
+    compound = str_mod.compound_event(
+        float(sp.get("intensity_a", 2.0)), float(sp.get("intensity_b", 1.0)),
+        float(sp.get("rho", 0.5)))
+    rs = None
+    if sp.get("reverse_stress"):
+        rs_cfg = sp["reverse_stress"]
+        rs = str_mod.reverse_stress(
+            lambda x: x * float(rs_cfg.get("slope", 2.0)),
+            float(rs_cfg.get("threshold", 10.0)),
+            float(rs_cfg.get("x_lo", 0.0)), float(rs_cfg.get("x_hi", 20.0)))
+    scen = str_mod.stress_scenario(
+        str(sp.get("name", "default_stress")),
+        sp.get("intensities") if isinstance(sp.get("intensities"), dict)
+        else {"rain": 1.5, "wind": 1.2}, seed=sp.get("seed"))
+    return {"extreme_quantile": quant, "compound_event": compound,
+            "reverse_stress": rs, "scenario": scen,
+            "note": "STR-lite: STRESS scenarios not forecasts (ADR-047); U."}
+
+
+def _analysis_bandit(scenario, run, params):
+    """LinUCB contextual bandit demo episode (§14 control/AI)."""
+    import bandit as bandit_mod
+    bp = params.get("bandit", {}) if isinstance(params.get("bandit"), dict) else {}
+    n_arms = int(bp.get("n_arms", 3))
+    dim = int(bp.get("dim", 2))
+    n_steps = int(bp.get("n_steps", 60))
+    seed = int(bp.get("seed", 0))
+    import random
+    rng = random.Random(seed)
+    # synthetic: arm reward = x . theta_arm + noise; theta unknown to bandit
+    thetas = bp.get("thetas") or [[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]][:n_arms]
+    thetas = [list(map(float, t))[:dim] for t in thetas]
+    while len(thetas) < n_arms:
+        thetas.append([0.0] * dim)
+
+    def ctx(t):
+        return [rng.gauss(0, 1) for _ in range(dim)]
+
+    def rew(arm, x):
+        th = thetas[arm] if arm < len(thetas) else [0.0] * dim
+        return sum(th[i] * x[i] for i in range(dim)) + rng.gauss(0, 0.1)
+
+    b = bandit_mod.LinUCB(n_arms, dim, alpha=float(bp.get("alpha", 1.0)))
+    return bandit_mod.run_bandit_episode(b, ctx, rew, n_steps, seed=seed)
+
+
+def _analysis_conformal(scenario, run, params):
+    """Split conformal + ACI stream (§14.8/§15)."""
+    import conformal as conf_mod
+    cp = params.get("conformal", {}) if isinstance(params.get("conformal"), dict) else {}
+    n_cal = int(cp.get("n_calibration", 40))
+    n_test = int(cp.get("n_test", 60))
+    alpha = float(cp.get("alpha", 0.1))
+    import random
+    rng = random.Random(int(cp.get("seed", 1)))
+    # synthetic: yhat ~ N(y, 1); scores |y - yhat|
+    scores, intervals, truths = [], [], []
+    for _ in range(n_cal):
+        y = rng.gauss(0, 1)
+        scores.append(abs(y - (y + rng.gauss(0, 0.5))))
+    fit = conf_mod.fit_conformal(scores, alpha)
+    for _ in range(n_test):
+        y = rng.gauss(0, 1)
+        yh = y + rng.gauss(0, 0.5)
+        lo, hi = conf_mod.predict_interval(yh, fit["q_hat"])
+        intervals.append((lo, hi))
+        truths.append(y)
+    cov = conf_mod.evaluate_coverage(intervals, truths)
+    aci = None
+    if cp.get("aci"):
+        yhat_s = [rng.gauss(0, 1) + rng.gauss(0, 0.5) for _ in range(50)]
+        truth_s = [v - rng.gauss(0, 0.5) for v in yhat_s]
+        aci = conf_mod.aci_trajectory(yhat_s, [fit["q_hat"]] * len(yhat_s),
+                                      truth_s, alpha0=alpha)
+    return {"fit": fit, "coverage": cov, "aci": aci,
+            "note": "Conformal intervals distribution-free under exchangeability; ACI for shift. U."}
+
+
+def _analysis_mpc(scenario, run, params):
+    """Pump MPC receding-horizon demo on synthetic depths (§11.4)."""
+    import mpc as mpc_mod
+    mp = params.get("mpc", {}) if isinstance(params.get("mpc"), dict) else {}
+    n_cells = int(mp.get("n_cells", 3))
+    dt = float(mp.get("dt", 60.0))
+    depths = mp.get("depths") or [0.2, 0.5, 0.1]
+    depths = [float(d) for d in depths[:n_cells]]
+    while len(depths) < n_cells:
+        depths.append(0.2)
+    areas = [float(a) for a in (mp.get("areas") or [500.0] * n_cells)][:n_cells]
+    while len(areas) < n_cells:
+        areas.append(500.0)
+    inflow = float(mp.get("inflow", 0.05))
+    n_steps = int(mp.get("steps", 6))
+    inflows_schedule = [[inflow] * n_cells for _ in range(n_steps)]
+    capacity = float(mp.get("pump_capacity", 0.08))
+    res = mpc_mod.mpc_receding_horizon(
+        depths, inflows_schedule, areas, capacity, dt,
+        horizon=int(mp.get("horizon", 4)),
+        n_controlled=int(mp.get("n_controlled", 1)),
+    )
+    return res
+
+
+def _analysis_waterquality(scenario, run, params):
+    """Streeter-Phelps DO sag + critical time (§7.8)."""
+    import waterquality as wq_mod
+    wp = params.get("waterquality", {}) if isinstance(params.get("waterquality"), dict) else {}
+    L0 = float(wp.get("L0", 20.0))
+    K1 = float(wp.get("K1", 0.35))
+    K2 = float(wp.get("K2", 0.7))
+    D0 = float(wp.get("D0", 0.0))
+    tc = wq_mod.critical_time(L0, K1, K2, D0)
+    Dc = wq_mod.streeter_phelps(tc, L0, K1, K2, D0) if tc is not None else None
+    series = [
+        {"day": d, "deficit_mg_l": wq_mod.streeter_phelps(d, L0, K1, K2, D0)}
+        for d in [x / 4 for x in range(0, 25)]
+    ]
+    return {"critical_time_days": tc, "max_deficit_mg_l": Dc,
+            "series": series,
+            "note": "Streeter-Phelps first-order BOD/DO; U coefficients."}
+
+
+def _analysis_monitoring(scenario, run, params):
+    """MON-lite: OOD/NIS/CUSUM/early-warning on synthetic streams (§15)."""
+    import random
+    import monitoring as mon_mod
+    mp = params.get("monitoring", {}) if isinstance(params.get("monitoring"), dict) else {}
+    rng = random.Random(int(mp.get("seed", 7)))
+    n_ref = int(mp.get("n_reference", 60))
+    dim = int(mp.get("dim", 3))
+    # synthetic Gaussian reference cloud
+    ref = [[rng.gauss(0, 1) for _ in range(dim)] for _ in range(n_ref)]
+    obs = mp.get("observation")
+    if not (isinstance(obs, list) and len(obs) == dim):
+        obs = [rng.gauss(0, 1) for _ in range(dim)]
+    ood = mon_mod.mahalanobis_ood(ref, [float(v) for v in obs])
+    # scalar stream: baseline then regime shift
+    n = int(mp.get("n_steps", 120))
+    shift_at = int(mp.get("shift_at", 80))
+    stream = [rng.gauss(5.0, 0.5) for _ in range(shift_at)] +              [rng.gauss(6.5, 0.5) for _ in range(n - shift_at)]
+    cus = mon_mod.cusum(stream, reference_mean=5.0,
+                        slack=float(mp.get("cusum_slack", 0.2)),
+                        threshold=float(mp.get("cusum_threshold", 8.0)))
+    ew = mon_mod.early_warning(stream, window=int(mp.get("ew_window", 20)))
+    return {"ood": ood, "cusum": {"alarm_index": cus["alarm_index"],
+                                 "final": cus["final"]},
+            "early_warning": ew,
+            "note": "Monitoring-lite: Gaussian reference, synthetic streams; U."}
+
+
 _MODULE_FUNCS = {
     "invariants": lambda scenario, run, params: _analysis_invariants(run),
     "demand": lambda scenario, run, params: _analysis_demand(params),
@@ -1084,12 +1833,16 @@ _MODULE_FUNCS = {
     "stackelberg": lambda scenario, run, params: _analysis_stackelberg(scenario, params),
     "sir": lambda scenario, run, params: _analysis_sir(params),
     "coupled_demand": lambda scenario, run, params: _analysis_coupled_demand(scenario, run, params),
+    "metro": _analysis_metro,
+    "microscopic": _analysis_microscopic,
+    "micro_macro": _analysis_micro_macro,
     "multirate": _analysis_multirate,
     "equilibrium": _analysis_equilibrium,
     "chemistry": _analysis_chemistry,
     "assimilation": _analysis_assimilation,
     "shallowwater": _analysis_shallowwater,
     "power_dispatch": _analysis_power_dispatch,
+    "liion_battery": _analysis_liion,
     "max_pressure": _analysis_max_pressure,
     "viability2d": _analysis_viability2d,
     "shield": _analysis_shield,
@@ -1104,6 +1857,21 @@ _MODULE_FUNCS = {
     "rgcn": _analysis_rgcn,
     "sectorpack": _analysis_sectorpack,
     "invariant_extras": _analysis_invariant_extras,
+    "probe_check": _analysis_probe_check,
+    "waternet": _analysis_waternet,
+    "hazard": _analysis_hazard,
+    "vulnerability": _analysis_vulnerability,
+    "economy": _analysis_economy,
+    "supply": _analysis_supply,
+    "emergency": _analysis_emergency,
+    "telecom": _analysis_telecom,
+    "health": _analysis_health,
+    "stresspack": _analysis_stresspack,
+    "bandit": _analysis_bandit,
+    "conformal": _analysis_conformal,
+    "mpc": _analysis_mpc,
+    "waterquality": _analysis_waterquality,
+    "monitoring": _analysis_monitoring,
 }
 
 
@@ -1129,6 +1897,10 @@ def validate_analysis_request(payload: Any) -> dict[str, Any]:
         raise ValueError(
             f"modules must be a non-empty list of unique names from: "
             f"{', '.join(VALID_MODULES)}."
+        )
+    if scenario.get("micro_link_id") is not None and "multirate_coupled" in modules:
+        raise ValueError(
+            "micro_link_id cannot be combined with multirate_coupled until the micro state is carried across slow-step checkpoints."
         )
     params = payload.get("params", {})
     if not isinstance(params, dict):

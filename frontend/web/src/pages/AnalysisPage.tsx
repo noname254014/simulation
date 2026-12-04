@@ -6,6 +6,7 @@ import {
 import type { AnalysisModuleName, AnalysisResponse } from "../api/types";
 import { errorMessage } from "../lib/errors";
 import { useAuth } from "../auth/AuthContext";
+import { parseSwe2DOverlay, SWE_OVERLAY_STORAGE_KEY } from "../lib/sweOverlay";
 import { Notice, PageHeading } from "../components/Ui";
 
 const MODULE_LABELS: Record<AnalysisModuleName, string> = {
@@ -22,12 +23,16 @@ const MODULE_LABELS: Record<AnalysisModuleName, string> = {
   stackelberg: "Stackelberg",
   sir: "Dịch SIR",
   coupled_demand: "Metro→đường (coupled)",
+  metro: "Metro trung mô (dwell/Erlang/logit)",
+  microscopic: "Vi mô IDM platoon",
+  micro_macro: "So khớp FD vĩ mô–vi mô",
   multirate: "Đa nhịp multirate",
   equilibrium: "Cân bằng game nâng cao",
   chemistry: "Hóa học NO/NO₂/O₃",
   assimilation: "Đồng hóa EnKF",
   shallowwater: "Nước nông 1-D",
   power_dispatch: "Kinh tế điện + pin",
+  liion_battery: "Pin Li-ion (OCV+R0)",
   max_pressure: "Tín hiệu max-pressure",
   viability2d: "Viability 2-D",
   shield: "Shield + OOD",
@@ -42,6 +47,9 @@ const MODULE_LABELS: Record<AnalysisModuleName, string> = {
   rgcn: "R-GCN truyền tin",
   sectorpack: "Khung gói ngành SPF",
   invariant_extras: "Bất biến mở rộng",
+  probe_check: "Đối chiếu probe link",
+  waternet: "Mạng cấp nước WTR",
+  hazard: "Ngập & tổn thất HAZ",
 };
 
 const ALL_MODULES = Object.keys(MODULE_LABELS) as AnalysisModuleName[];
@@ -59,6 +67,7 @@ export function AnalysisPage() {
   const [error, setError] = useState("");
 
   const scenarioList = scenarios.data?.scenarios ?? [];
+  const sweOverlay = parseSwe2DOverlay(result?.analyses.shallowwater2d);
   const chosen = useMemo(
     () => scenarioList.find((s) => s.id === scenarioId) ?? null,
     [scenarioList, scenarioId],
@@ -169,7 +178,7 @@ export function AnalysisPage() {
             rows={3}
             value={paramsText}
             onChange={(e) => setParamsText(e.target.value)}
-            placeholder='{"monte_carlo":{"n_runs":4}}'
+            placeholder='{"shallowwater2d":{"nx":4,"ny":4,"t_end":600,"include_depth_snapshots":true,"manning_n":0.03,"rainfall_schedule":[{"time_s":0,"mm_per_hour":[0,0,5,5,0,0,10,10,0,0,5,5,0,0,0,0]},{"time_s":300,"mm_per_hour":0}],"infiltration_schedule":[{"time_s":0,"mm_per_hour":1},{"time_s":300,"mm_per_hour":2}]}}'
           />
         </label>
         <div className="button-row">
@@ -199,6 +208,29 @@ export function AnalysisPage() {
             </div>
           </div>
           <Notice tone="warning">{result.validity.message}</Notice>
+          {sweOverlay && (
+            <div className="button-row">
+              <button
+                className="button button-primary"
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem(
+                      SWE_OVERLAY_STORAGE_KEY,
+                      JSON.stringify(sweOverlay),
+                    );
+                    window.location.assign("/globe3d");
+                  } catch {
+                    setError("Không lưu được payload SWE cho trang Globe trong sessionStorage.");
+                  }
+                }}
+              >
+                Mở trường SWE 2-D trong Globe
+              </button>
+              <span className="muted">
+                Neo hiển thị synthetic; tọa độ lưới chưa phải vị trí địa lý thật.
+              </span>
+            </div>
+          )}
           {Object.keys(result.module_errors).length > 0 && (
             <Notice tone="error">
               Module lỗi: {Object.entries(result.module_errors)

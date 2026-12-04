@@ -627,6 +627,16 @@ Nếu sử dụng thư viện toán học, phải ghi rõ thư viện và mục 
 
 Không tự viết lại những thuật toán số phức tạp khi thư viện tiêu chuẩn đã có giải pháp đáng tin cậy và phù hợp.
 
+### 8.1. Áp dụng trong HanoiOS: ghép CTM với IDM/MOBIL
+
+Batch-28 thêm cấu hình node_controls tùy chọn cho stop, signal average và signal explicit trên mạng demo. Explicit tính phần giao khoảng xanh trên từng bước CTM; chỉ hỗ trợ junction một approach và bị chặn tại biên focus-zone. PTT và điều khiển topology nhiều approach còn mở; thay đổi chưa được kiểm chứng.
+
+Lõi có CTM theo PCU, mô hình nút NM/FIFO và một focus zone IDM/MOBIL chọn thủ công bằng `micro_link_id`. Hợp đồng micro↔macro, bảo toàn và giới hạn được ghi ở [`02_MATH_AND_PHYSICS.md` §3.7.4](02_MATH_AND_PHYSICS.md). §3.5 kiểm tra `capacity_factor <= speed_factor`, áp sàn vận tốc 0.5 m/s cho FD hiệu dụng và ghi nhận clamp phòng thủ khi mật độ tới hạn vượt 0.8 mật độ jam. Implementation micro vẫn chỉ hỗ trợ một link interior cho xe CAR, tham số tổng hợp và chưa được xác minh trong lượt này. Code không đồng nghĩa mô hình đã được hiệu chuẩn.
+
+### 8.2. Áp dụng trong HanoiOS: SWE 2-D có địa hình
+
+Module `backend/python/shallowwater2d.py` triển khai Saint-Venant 2-D dạng thể tích hữu hạn với flux Rusanov, tái dựng thủy tĩnh tại mặt ô, biên tường phản xạ, bước thời gian CFL thích nghi, Manning bán ẩn tùy chọn và nguồn mưa/thấm scalar, trường row-major hoặc piecewise-constant schedule theo thời gian; cân bằng thể tích ghi riêng lượng mưa và thấm. API schedule chia bước tại mỗi breakpoint để không lấy trung bình qua sự kiện. Có thể khởi tạo hồ tĩnh và trả `depths_m` từng snapshot với payload giới hạn. Công thức, đơn vị, miền đầu vào và giới hạn được ghi ở [`02_MATH_AND_PHYSICS.md` §7.5](02_MATH_AND_PHYSICS.md). Trang Analysis có ví dụ forcing theo không gian/thời gian và luồng chuyển thủ công payload vào Cesium; viewer đặt lưới quanh neo synthetic, chỉ để nhìn trường độ sâu. Chưa ghép vào `run_scenario`, chưa có DEM/georeference có căn cứ, và chưa được xác minh/benchmark trong lượt cập nhật này. Không coi trạng thái code là xác nhận độ chính xác vật lý.
+
 ## 9. Kiểm chứng mô hình
 
 ### 9.1. Kiểm tra bằng tay

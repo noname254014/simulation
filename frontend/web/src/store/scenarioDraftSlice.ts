@@ -15,6 +15,7 @@ const initialState: ScenarioDraftState = {
     duration_minutes: 30,
     demand_pcu_per_hour: 2400,
     closed_link_id: null,
+    micro_link_id: null,
     demand_reduction_percent: 15,
     rainfall_intensity_mm_per_hour: 60,
     curve_number: 90,

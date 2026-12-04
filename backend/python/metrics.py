@@ -152,3 +152,125 @@ def sensitivity_analysis(
         )
     rows.sort(key=lambda r: r["absolute_sensitivity"], reverse=True)
     return rows
+
+
+def wmape(observed: Sequence[float], simulated: Sequence[float]) -> float:
+    """Weighted MAPE = 100 * sum|y-yhat| / sum|y| (spec 12.3.1).
+
+    Defined even when individual observed values are zero, unlike MAPE.
+    """
+    obs, sim = _paired(observed, simulated)
+    denom = sum(abs(o) for o in obs)
+    if denom == 0:
+        raise ValueError("wMAPE is undefined: sum|observed| = 0.")
+    return 100.0 * sum(abs(o - s) for o, s in zip(obs, sim)) / denom
+
+
+def pbias(observed: Sequence[float], simulated: Sequence[float]) -> float:
+    """Percent bias = 100 * sum(y - yhat) / sum(y) (Moriasi convention).
+
+    Positive means model UNDER-predicts (opposite sign of mean_bias which
+    is simulated - observed; spec 12.3.3 warning EV-033). Report formula.
+    """
+    obs, sim = _paired(observed, simulated)
+    denom = sum(obs)
+    if denom == 0:
+        raise ValueError("PBIAS is undefined: sum(observed) = 0.")
+    return 100.0 * sum(o - s for o, s in zip(obs, sim)) / denom
+
+
+def rsr(observed: Sequence[float], simulated: Sequence[float]) -> float:
+    """RMSE / stddev(observed) (spec 12.3.3); <0.5 very good per Moriasi."""
+    obs, sim = _paired(observed, simulated)
+    mean_o = sum(obs) / len(obs)
+    var = sum((o - mean_o) ** 2 for o in obs)
+    if var == 0:
+        raise ValueError("RSR is undefined for a constant observed series.")
+    sigma = math.sqrt(var / len(obs))  # population stddev (Moriasi STDEV_pop)
+    return rmse(obs, sim) / sigma
+
+
+def kge(observed: Sequence[float], simulated: Sequence[float]) -> float:
+    """Kling-Gupta efficiency = 1 - sqrt((r-1)^2 + (alpha-1)^2 + (beta-1)^2).
+
+    r = Pearson correlation, alpha = sigma_sim/sigma_obs, beta = mu_sim/mu_obs.
+    """
+    obs, sim = _paired(observed, simulated)
+    n = len(obs)
+    mo = sum(obs) / n
+    ms = sum(sim) / n
+    cov = sum((o - mo) * (s - ms) for o, s in zip(obs, sim))
+    so = math.sqrt(sum((o - mo) ** 2 for o in obs))
+    ss = math.sqrt(sum((s - ms) ** 2 for s in sim))
+    if so == 0 or ss == 0:
+        raise ValueError("KGE is undefined for zero-variance series.")
+    r = cov / (so * ss)
+    var_o = sum((o - mo) ** 2 for o in obs) / (n - 1) if n > 1 else 0.0
+    var_s = sum((s - ms) ** 2 for s in sim) / (n - 1) if n > 1 else 0.0
+    alpha = math.sqrt(var_s / var_o) if var_o > 0 else 0.0
+    beta = ms / mo if mo != 0 else float("inf")
+    return 1.0 - math.sqrt((r - 1.0) ** 2 + (alpha - 1.0) ** 2 + (beta - 1.0) ** 2)
+
+
+def peak_errors(
+    observed: Sequence[float],
+    simulated: Sequence[float],
+    dt: float,
+) -> dict[str, Any]:
+    """Peak magnitude and timing errors (spec 12.3.3): d_h_peak, d_t_peak.
+
+    dt is the sampling interval in seconds; dt_peak reported in seconds and
+    must be compared against k*Delta_tau by the caller (k is a project U).
+    """
+    obs, sim = _paired(observed, simulated)
+    i_obs = max(range(len(obs)), key=lambda i: obs[i])
+    i_sim = max(range(len(sim)), key=lambda i: sim[i])
+    return {
+        "observed_peak": obs[i_obs],
+        "simulated_peak": sim[i_sim],
+        "dh_peak": sim[i_sim] - obs[i_obs],
+        "dt_peak_s": (i_sim - i_obs) * dt,
+        "observed_peak_index": i_obs,
+        "simulated_peak_index": i_sim,
+        "note": "U: compare |dt_peak| against k*Delta_tau set by project.",
+    }
+
+
+def inundation_scores(
+    observed_binary: Sequence[int],
+    simulated_binary: Sequence[int],
+) -> dict[str, Any]:
+    """Binary inundation contingency scores (spec 12.3.3): POD, FAR, CSI.
+
+    observed/simulated are 0/1 per location (or per time-step/location).
+    POD = H/(H+Fn), FAR = Fp/(H+Fp), CSI = H/(H+Fn+Fp).
+    Caveat (spec): citizen reports only exist where coverage exists, so FAR
+    must be computed on the covered subset only.
+    """
+    obs = [int(v) for v in observed_binary]
+    sim = [int(v) for v in simulated_binary]
+    if len(obs) != len(sim) or any(v not in (0, 1) for v in obs + sim):
+        raise ValueError("binary series of equal length with 0/1 values required.")
+    H = sum(1 for o, s in zip(obs, sim) if o == 1 and s == 1)
+    Fn = sum(1 for o, s in zip(obs, sim) if o == 1 and s == 0)
+    Fp = sum(1 for o, s in zip(obs, sim) if o == 0 and s == 1)
+    pod = H / (H + Fn) if (H + Fn) else 0.0
+    far = Fp / (H + Fp) if (H + Fp) else 0.0
+    csi = H / (H + Fn + Fp) if (H + Fn + Fp) else 0.0
+    return {
+        "hits": H, "misses": Fn, "false_alarms": Fp,
+        "pod": pod, "far": far, "csi": csi,
+        "note": "FAR biased high on citizen-report subsets (spec 12.3.3).",
+    }
+
+
+def harmonic_mean_speed(speeds: Sequence[float]) -> float:
+    """Spatial mean speed = harmonic mean n / sum(1/v_i) (spec 12.3.2).
+
+    Must match the observation definition; point-wise arithmetic mean is
+    NOT interchangeable.
+    """
+    vals = [float(v) for v in speeds]
+    if not vals or any(v <= 0 for v in vals):
+        raise ValueError("speeds must be positive.")
+    return len(vals) / sum(1.0 / v for v in vals)

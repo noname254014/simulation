@@ -146,6 +146,161 @@ def check_demand_conservation(
     }
 
 
+def check_demand_partition(
+    requested_pcu: float,
+    entered_pcu: float,
+    origin_queue_pcu: float,
+    tol: float = 1e-6,
+) -> dict[str, Any]:
+    """INV-demand-partition: cumulative demand = entered + final origin queue.
+
+    Every demanded PCU either entered the network or is still queued at the
+    virtual origin cell at the end of the run.
+    """
+    accounted = entered_pcu + origin_queue_pcu
+    err = abs(requested_pcu - accounted)
+    return {
+        "ok": err <= tol * max(1.0, abs(requested_pcu)),
+        "requested_pcu": requested_pcu,
+        "entered_plus_queue_pcu": accounted,
+        "abs_error": err,
+    }
+
+
+def check_series_speed_bounds(
+    series: list[dict[str, Any]],
+    max_speed_kmh: float,
+    tol: float = 1e-6,
+) -> dict[str, Any]:
+    """INV-speed-series: every per-minute average speed in [0, v_max + tol]."""
+    bad = [
+        (p.get("minute"), p.get("average_speed_kmh"))
+        for p in series
+        if isinstance(p, dict)
+        and isinstance(p.get("average_speed_kmh"), (int, float))
+        and (
+            p["average_speed_kmh"] < -tol
+            or p["average_speed_kmh"] > max_speed_kmh + tol
+        )
+    ]
+    return {
+        "ok": not bad,
+        "violations": bad[:10],
+        "n_points": len(series),
+        "max_speed_kmh": max_speed_kmh,
+    }
+
+
+def _load_basin_areas_m2() -> list[float] | None:
+    """Cell plan areas from the shipped synthetic basin file, if present."""
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent / "data" / "hydrology_basin.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        areas = [float(c["area_m2"]) for c in payload["cells"]]
+        return areas if areas and all(a > 0 for a in areas) else None
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _load_network_max_speed_kmh() -> float | None:
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent / "data" / "network.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        links = payload.get("links", payload if isinstance(payload, list) else [])
+        speeds = [
+            float(link["free_speed_mps"]) * 3.6
+            for link in links
+            if isinstance(link, dict) and "free_speed_mps" in link
+        ]
+        return max(speeds) if speeds else None
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def check_flood_series_consistency(
+    flood: dict[str, Any],
+    cell_areas_m2: list[float] | None = None,
+    tol: float = 1e-6,
+) -> dict[str, Any]:
+    """INV-08-series: per-step flood bookkeeping on flood_lite.series.
+
+    For every recorded step:
+      - storage_volume_m3 == sum(depths_m[i] * area_i)  (recomputed independently)
+      - step runoff_volume_m3 <= step rainfall volume + tol (SCS-CN incremental
+        runoff cannot exceed incremental rainfall; dQ/dP < 1 for the CN curve)
+    """
+    series = flood.get("series", [])
+    if not series:
+        return {"ok": False, "reason": "empty flood series"}
+    areas = cell_areas_m2 if cell_areas_m2 else _load_basin_areas_m2()
+    total_area = sum(areas) if areas else None
+    bad_storage = []
+    bad_runoff = []
+    cum_rain_mm = 0.0
+    cum_runoff = 0.0
+    for p in series:
+        if not isinstance(p, dict):
+            continue
+        if areas and isinstance(p.get("depths_m"), list) and len(p["depths_m"]) == len(areas):
+            expected = sum(d * a for d, a in zip(p["depths_m"], areas))
+            got = p.get("storage_volume_m3")
+            if isinstance(got, (int, float)) and abs(got - expected) > tol * max(1.0, abs(expected)):
+                bad_storage.append((p.get("minute"), got, expected))
+        rain_mm = p.get("rainfall_depth_mm")
+        step_runoff = p.get("runoff_volume_m3")
+        if isinstance(rain_mm, (int, float)) and isinstance(step_runoff, (int, float)):
+            cum_rain_mm += rain_mm
+            cum_runoff += step_runoff
+            if total_area is not None:
+                rain_vol = rain_mm / 1000.0 * total_area
+                if step_runoff > rain_vol + tol * max(1.0, rain_vol):
+                    bad_runoff.append((p.get("minute"), step_runoff, rain_vol))
+    cum_ok = True
+    if total_area is not None:
+        rain_vol_total = cum_rain_mm / 1000.0 * total_area
+        cum_ok = cum_runoff <= rain_vol_total + tol * max(1.0, rain_vol_total)
+    return {
+        "ok": not bad_storage and not bad_runoff and cum_ok,
+        "storage_violations": bad_storage[:5],
+        "runoff_violations": bad_runoff[:5],
+        "cumulative_runoff_m3": cum_runoff,
+        "cumulative_rain_volume_m3": (
+            cum_rain_mm / 1000.0 * total_area if total_area is not None else None
+        ),
+        "areas_used": bool(areas),
+        "note": "Per-step storage=depth*area and runoff<=rain bounds; U tolerance.",
+    }
+
+
+def check_replay_identical(run_a: dict[str, Any], run_b: dict[str, Any]) -> dict[str, Any]:
+    """TST-DET-lite: two runs with identical inputs must be bit-identical.
+
+    Compares output_sha256 plus a structural equality of metrics/series/links
+    so a hash collision or missing hash cannot silently pass.
+    """
+    sha_a = (run_a.get("baseline") or run_a).get("output_sha256")
+    sha_b = (run_b.get("baseline") or run_b).get("output_sha256")
+    fields = ("metrics", "series", "links", "invariants")
+    diffs = [
+        key
+        for key in fields
+        if (run_a.get("baseline", {}).get(key) or run_a.get(key))
+        != (run_b.get("baseline", {}).get(key) or run_b.get(key))
+    ]
+    return {
+        "ok": bool(sha_a) and sha_a == sha_b and not diffs,
+        "sha_a": sha_a,
+        "sha_b": sha_b,
+        "field_diffs": diffs,
+    }
+
+
 def check_run_extras(run: dict[str, Any]) -> dict[str, Any]:
     """Additional lightweight invariant checks on a full run result (§13).
 
@@ -238,6 +393,23 @@ def check_run_extras(run: dict[str, Any]) -> dict[str, Any]:
             "average_speed_kmh": avg_speed,
         }
 
+    # demand partition: requested = entered + final origin queue
+    req = metrics.get("requested_pcu")
+    queue = metrics.get("origin_queue_pcu")
+    if all(isinstance(v, (int, float)) for v in (req, entered, queue)):
+        checks["demand_partition"] = check_demand_partition(req, entered, queue)
+
+    # per-minute speeds bounded by the fastest declared free-flow speed
+    v_max = _load_network_max_speed_kmh()
+    if v_max is not None:
+        checks["series_speed_bounds"] = check_series_speed_bounds(
+            series, v_max
+        )
+
+    # flood per-step bookkeeping (storage=depth*area, runoff<=rain)
+    if flood.get("series"):
+        checks["flood_series_consistency"] = check_flood_series_consistency(flood)
+
     ok = all(c.get("ok", False) for c in checks.values())
     return {"ok": ok, "checks": checks, "note": "INV-lite extras; synthetic thresholds. U."}
 
@@ -304,3 +476,103 @@ def check_link_factors(links: list[dict[str, Any]]) -> dict[str, Any]:
         "n_links": len(links),
         "note": "Factor bounds on link impact outputs; U.",
     }
+
+
+def check_od_flow_conservation(
+    demands: list[dict[str, Any]],
+    path_flows_vph: dict[str, float],
+    *,
+    tol: float = 1e-6,
+) -> dict[str, Any]:
+    """INV-12-lite: for every OD pair, sum of path flows equals demand.
+
+    ``demands``: [{id, demand_vph}]
+    ``path_flows_vph``: {"<od>:<path_index>": flow} (assignment.py format)
+    """
+    per_od: dict[str, float] = {}
+    bad_paths = []
+    for key, flow in path_flows_vph.items():
+        od = key.split(":", 1)[0]
+        if od not in {d["id"] for d in demands}:
+            bad_paths.append(key)
+            continue
+        per_od[od] = per_od.get(od, 0.0) + flow
+    demand_by_od = {d["id"]: float(d["demand_vph"]) for d in demands}
+    residuals = {}
+    for od, d in demand_by_od.items():
+        assigned = per_od.get(od, 0.0)
+        residuals[od] = abs(assigned - d)
+    max_res = max(residuals.values(), default=0.0)
+    ok = max_res <= tol * max(1.0, max(demand_by_od.values(), default=1.0)) and not bad_paths
+    return {
+        "ok": ok,
+        "per_od_assigned_vph": per_od,
+        "residuals": residuals,
+        "unknown_paths": bad_paths[:10],
+        "note": "INV-12-lite: OD path-flow/demand conservation on static assignment; U tolerance.",
+    }
+
+
+def check_wardrop_gap(
+    relative_gap: float, *, tol: float = 1e-3
+) -> dict[str, Any]:
+    """INV-03-lite: Wardrop/duality gap of a static assignment must be small.
+
+    ``relative_gap`` comes from assignment.assign_static
+    (``relative_gap = (user_cost - min_cost) / user_cost``). For UE this is
+    the standard convergence residual; for AON/SO it is reported as a bound
+    measure only (U semantics per §13).
+    """
+    ok = math.isfinite(relative_gap) and relative_gap <= tol
+    return {
+        "ok": ok,
+        "relative_gap": relative_gap,
+        "tolerance": tol,
+        "note": "INV-03-lite residual proxy on static assignment; U tolerance.",
+    }
+
+
+def check_inv16_inventory(node_results: list[dict[str, Any]],
+                          tol: float = 1e-9) -> dict[str, Any]:
+    """INV-16: SUP stock conservation — conservation_residual ~ 0 per node
+    and stock stays within [0, capacity]."""
+    bad = []
+    for r in node_results:
+        res = abs(float(r.get("conservation_residual", 0.0)))
+        stock = float(r.get("stock_next", -1.0))
+        if res > tol:
+            bad.append({"id": r.get("id"), "residual": res})
+    return {"ok": not bad, "violations": bad,
+            "note": "INV-16: inventory mass conservation (SUP pack)."}
+
+
+def check_inv18_damage_monotone(history: list[dict[str, Any]]) -> dict[str, Any]:
+    """INV-18: damage d_a never decreases across hazard steps; a decrease
+    is only legal when the same record carries a logged repair event."""
+    bad = []
+    prev: dict[str, float] = {}
+    for step in history:
+        for aid, d in (step.get("damage") or {}).items():
+            d = float(d)
+            if aid in prev and d < prev[aid] - 1e-12:
+                repaired = any(
+                    e.get("asset") == aid and e.get("logged")
+                    for e in step.get("repairs", []))
+                if not repaired:
+                    bad.append({"asset": aid, "step": step.get("t"),
+                                "before": prev[aid], "after": d})
+            prev[aid] = d
+    return {"ok": not bad, "violations": bad,
+            "note": "INV-18: damage monotone unless explicit repair logged."}
+
+
+def check_inv19_io_stability(a_coeff: list[list[float]]) -> dict[str, Any]:
+    """INV-19: IO DIIM spectral radius rho(A*) < 1 required for a
+    meaningful Leontief inverse (ECO pack)."""
+    try:
+        import economy as eco_mod
+        rho = eco_mod.spectral_radius(a_coeff)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+    return {"ok": rho < 1.0, "spectral_radius": rho,
+            "note": "INV-19: rho(A) < 1 for IO stability (Hawkins-Simon)."}

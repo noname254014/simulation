@@ -42,6 +42,9 @@ const VALID_MODULES = new Set([
   "rgcn",
   "sectorpack",
   "invariant_extras",
+  "probe_check",
+  "waternet",
+  "hazard",
 ]);
 
 function validateModules(value: unknown): string[] {

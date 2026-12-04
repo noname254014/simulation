@@ -313,3 +313,74 @@ def viability_2d_kernel(
         },
         "note": "2-D grid viability kernel, nearest-cell approximation. U.",
     }
+
+
+def _spectral_radius_square(mat: list[list[float]], iters: int = 500,
+                            tol: float = 1e-10) -> float:
+    """Perron root of a non-negative square matrix via power iteration."""
+    n = len(mat)
+    if n == 0:
+        return 0.0
+    v = [1.0 / math.sqrt(n)] * n
+    lam = 0.0
+    for _ in range(iters):
+        w = [sum(mat[i][j] * v[j] for j in range(n)) for i in range(n)]
+        norm = math.sqrt(sum(x * x for x in w))
+        if norm == 0.0:
+            return 0.0
+        v = [x / norm for x in w]
+        lam_new = sum(v[i] * sum(mat[i][j] * v[j] for j in range(n))
+                      for i in range(n))
+        if abs(lam_new - lam) < tol:
+            return abs(lam_new)
+        lam = lam_new
+    return abs(lam)
+
+
+def resilience_rc_index(
+    n_bus: int,
+    branches: list[tuple[int, int, float]],
+    flows: list[float],
+    ratings: list[float],
+    ref: int = 0,
+) -> dict[str, Any]:
+    """Dynamic cascade number R_c(t) = rho(M(t)) (spec §8.5, heuristic).
+
+    M[l][k] = 1 iff outage of branch k overloads branch l under the DC
+    LODF approximation: |f_l + LODF[l,k]*f_k| > rating_l.
+
+    Screening index only — NOT a phase threshold (spec §8.5 limits: ignores
+    accumulation, ordering, islanding; cost O(m n^2), m <= few hundred).
+    """
+    m = len(branches)
+    if m == 0:
+        return {"R_c": 0.0, "note": "empty network."}
+    if len(flows) != m or len(ratings) != m:
+        raise ValueError("flows and ratings must match branch count.")
+    if any(r <= 0 for r in ratings):
+        raise ValueError("ratings must be positive.")
+
+    from powergrid import lodf
+    L = lodf(n_bus, branches, ref)
+
+    M = [[0.0] * m for _ in range(m)]
+    for k in range(m):
+        if abs(flows[k]) < 1e-12:
+            continue  # zero-flow outage cannot propagate via LODF
+        for l in range(m):
+            if l == k:
+                continue
+            post = flows[l] + L[l][k] * flows[k]
+            if abs(post) > ratings[l]:
+                M[l][k] = 1.0
+    children = [sum(M[l][k] for l in range(m)) for k in range(m)]
+    rc = _spectral_radius_square(M)
+    return {
+        "R_c": rc,
+        "M": M,
+        "children_per_branch": children,
+        "interpretation": ("vulnerable (branching >1)" if rc > 1.0
+                           else "subcritical" if rc > 0 else "no coupling"),
+        "note": ("LODF-based screening index, not a phase threshold; "
+                 "ignores accumulation/order/islanding (spec §8.5). U."),
+    }

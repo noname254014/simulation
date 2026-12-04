@@ -6,6 +6,11 @@ import express from "express";
 import helmet from "helmet";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { sameOrigin } from "./middleware/csrf.js";
+import { apiNoStore } from "./middleware/apiHeaders.js";
+import { corsAllowlist } from "./middleware/cors.js";
+import { requireJsonBody } from "./middleware/contentType.js";
+import { createProblemRateLimiter } from "./middleware/rateLimit.js";
+import { requestContext } from "./middleware/requestContext.js";
 import { createApiRouter } from "./routes/apiRouter.js";
 import { simulatorClient, type SimulatorClient } from "./services/simulatorClient.js";
 
@@ -15,7 +20,22 @@ export function createApp(engine: SimulatorClient = simulatorClient) {
   app.use(helmet());
   app.use(express.json({ limit: "64kb", strict: true }));
   app.use(cookieParser());
-  app.use("/api/v1", sameOrigin, createApiRouter(engine));
+  app.use(requestContext);
+  const globalLimiter = createProblemRateLimiter({
+    windowMs: 60 * 1000,
+    limit: 300,
+    code: "API_RATE_LIMITED",
+    message: "Too many API requests. Try again later.",
+  });
+  app.use(
+    "/api/v1",
+    apiNoStore,
+    corsAllowlist,
+    sameOrigin,
+    requireJsonBody,
+    globalLimiter,
+    createApiRouter(engine),
+  );
 
   if (process.env.NODE_ENV === "production") {
     const webDist = path.resolve(

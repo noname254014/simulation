@@ -8,6 +8,8 @@ import math
 from pathlib import Path
 from typing import Any, Sequence
 
+import invariants as invariants_mod
+import ingest as ingest_mod
 from contracts import validate_scenario_request
 from hydrology import (
     BASIN,
@@ -16,6 +18,12 @@ from hydrology import (
     run_flood_lite,
 )
 from impact import UNVERIFIED_VALIDITY_LABEL, compute_link_impact_schedule
+from microbridge import (
+    DEFAULT_IDM,
+    advance_micro_bridge,
+    idm_equilibrium_capacity,
+    idm_jam_density,
+)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -33,6 +41,8 @@ DATASET_ID = "hcos-synthetic-demo-v2"
 CELL_LENGTH_M = float(NETWORK["cell_length_m"])
 STEP_SECONDS = 5
 MAX_REQUEST_BYTES = 64 * 1024
+MIN_CTM_FREE_SPEED_MPS = 0.5
+MAX_EFFECTIVE_CRITICAL_DENSITY_RATIO = 0.8
 _CODE_FILES = (
     "analysis.py",
     "auth.py",
@@ -40,6 +50,7 @@ _CODE_FILES = (
     "database.py",
     "hydrology.py",
     "impact.py",
+    "microbridge.py",
     "middleware.py",
     "simulator.py",
     "store.py",
@@ -55,12 +66,24 @@ CODE_SHA256 = hashlib.sha256(
 _LINKS = NETWORK["links"]
 _LINK_INDEX = {link["id"]: index for index, link in enumerate(_LINKS)}
 _LINK_IDS = tuple(link["id"] for link in _LINKS)
+_NODE_APPROACH_LINKS = {
+    node["id"]: tuple(
+        link["id"] for link in _LINKS if link["to_node"] == node["id"]
+    )
+    for node in NETWORK["nodes"]
+    if node["type"] == "junction"
+}
+_LINK_BOUNDARY_NODES = {
+    link["id"]: (link["from_node"], link["to_node"]) for link in _LINKS
+}
 _CELL_IDS = tuple(cell["id"] for cell in BASIN["cells"])
 
 
 def validate_request(payload: Any) -> dict[str, Any]:
     """Validate the public simulation request and return its normalized form."""
-    return validate_scenario_request(payload, _LINK_INDEX)
+    return validate_scenario_request(
+        payload, _LINK_INDEX, _NODE_APPROACH_LINKS, _LINK_BOUNDARY_NODES
+    )
 
 
 def _triangular_parameters(link: dict[str, Any]) -> tuple[float, float, float, float]:
@@ -80,25 +103,151 @@ def _keyed_demand_factor(seed: int, step: int) -> float:
 
 def _effective_cell_waves(
     cell: dict[str, Any], capacity_factor: float, speed_factor: float
-) -> tuple[float, float]:
-    eff_lambda = float(cell["lambda"]) * speed_factor
-    if capacity_factor <= 0.0:
-        eff_omega = 0.0
-    elif capacity_factor == 1.0 and speed_factor == 1.0:
-        eff_omega = float(cell["omega"])
-    elif "jam_density" in cell and "critical_density" in cell:
-        jam_d = float(cell["jam_density"])
-        crit_d = float(cell["critical_density"])
-        eff_crit = (capacity_factor / max(speed_factor, 1e-12)) * crit_d
-        eff_omega = (
-            float(cell["omega"])
-            * capacity_factor
-            * (jam_d - crit_d)
-            / max(1e-12, jam_d - eff_crit)
+) -> tuple[float, float, float, bool]:
+    """Return effective free/congested CFL, capacity factor, and clamp flag."""
+    fd = _effective_cell_fd(cell, capacity_factor, speed_factor)
+    if fd is None:
+        # Compatibility for small unit-level CTM fixtures without FD metadata.
+        return (
+            float(cell["lambda"]) * speed_factor,
+            float(cell["omega"]) * capacity_factor,
+            capacity_factor,
+            False,
         )
+
+    base_free_speed = float(cell["free_speed"])
+    base_wave_speed = float(cell["backward_wave_speed"])
+    effective_free_speed = float(fd["free_speed_mps"])
+    effective_wave_speed = float(fd["backward_wave_speed_mps"])
+    eff_lambda = float(cell["lambda"]) * effective_free_speed / base_free_speed
+    eff_omega = (
+        float(cell["omega"]) * effective_wave_speed / base_wave_speed
+        if effective_wave_speed > 0.0
+        else 0.0
+    )
+    return (
+        eff_lambda,
+        eff_omega,
+        float(fd["capacity_factor"]),
+        bool(fd["critical_density_clamped"]),
+    )
+
+
+def _effective_cell_fd(
+    cell: dict[str, Any], capacity_factor: float, speed_factor: float
+) -> dict[str, float | bool] | None:
+    """Build one consistent triangular FD using SI speed and density units."""
+    if any(
+        not math.isfinite(value) or not 0.0 <= value <= 1.0
+        for value in (capacity_factor, speed_factor)
+    ):
+        raise ValueError("E-SIM-012: capacity/speed factors must be finite and within [0,1].")
+    if capacity_factor > speed_factor + 1e-12:
+        raise ValueError(
+            "E-SIM-012: dynamic CTM requires capacity_factor <= speed_factor."
+        )
+
+    required = ("free_speed", "critical_density", "jam_density", "backward_wave_speed")
+    if any(name not in cell for name in required):
+        return None
+    free_speed = float(cell["free_speed"])
+    critical_density = float(cell["critical_density"])
+    jam_density = float(cell["jam_density"])
+    backward_wave_speed = float(cell["backward_wave_speed"])
+    if (
+        not all(math.isfinite(value) for value in (
+            free_speed, critical_density, jam_density, backward_wave_speed
+        ))
+        or free_speed <= 0.0
+        or critical_density <= 0.0
+        or jam_density <= critical_density
+        or backward_wave_speed <= 0.0
+    ):
+        raise ValueError("E-SIM-012: CTM base fundamental diagram is outside its valid domain.")
+
+    effective_free_speed = max(
+        MIN_CTM_FREE_SPEED_MPS, free_speed * speed_factor
+    )
+    base_capacity_per_lane = free_speed * critical_density
+    requested_capacity_per_lane = base_capacity_per_lane * capacity_factor
+    effective_critical_density = requested_capacity_per_lane / effective_free_speed
+    max_critical_density = MAX_EFFECTIVE_CRITICAL_DENSITY_RATIO * jam_density
+    clamped = effective_critical_density > max_critical_density
+    if clamped:
+        effective_critical_density = max_critical_density
+        effective_capacity_per_lane = effective_free_speed * effective_critical_density
     else:
-        eff_omega = float(cell["omega"]) * capacity_factor
-    return eff_lambda, eff_omega
+        effective_capacity_per_lane = requested_capacity_per_lane
+    effective_capacity_factor = effective_capacity_per_lane / base_capacity_per_lane
+    effective_wave_speed = (
+        effective_capacity_per_lane / (jam_density - effective_critical_density)
+        if effective_capacity_per_lane > 0.0
+        else 0.0
+    )
+    return {
+        "free_speed_mps": effective_free_speed,
+        "critical_density": effective_critical_density,
+        "jam_density": jam_density,
+        "backward_wave_speed_mps": effective_wave_speed,
+        "capacity_factor": effective_capacity_factor,
+        "critical_density_clamped": clamped,
+    }
+
+
+def _green_measure_until(
+    time_seconds: float,
+    cycle_seconds: float,
+    windows: Sequence[Sequence[float]],
+) -> float:
+    cycle_index = math.floor(time_seconds / cycle_seconds)
+    phase_seconds = time_seconds - cycle_index * cycle_seconds
+    green_per_cycle = math.fsum(end - start for start, end in windows)
+    elapsed = cycle_index * green_per_cycle
+    return elapsed + math.fsum(
+        max(0.0, min(phase_seconds, end) - start) for start, end in windows
+    )
+
+
+def _node_control_factor(
+    control: dict[str, Any] | None,
+    incoming_link_id: str | None,
+    time_start_seconds: float,
+    step_seconds: float,
+) -> float:
+    if control is None:
+        return 1.0
+    mode = control["mode"]
+    if mode == "stop":
+        return float(control["stop_factor"])
+    if control["signal_mode"] == "average":
+        return float(control["green_ratio_by_link"][str(incoming_link_id)])
+    cycle = float(control["cycle_seconds"])
+    offset = float(control["offset_seconds"])
+    windows = control["green_windows_by_link"][str(incoming_link_id)]
+    green_seconds = (
+        _green_measure_until(time_start_seconds + step_seconds - offset, cycle, windows)
+        - _green_measure_until(time_start_seconds - offset, cycle, windows)
+    )
+    return min(1.0, max(0.0, green_seconds / step_seconds))
+
+
+def _apply_node_control(
+    junction: dict[str, Any],
+    sending: Sequence[float],
+    time_start_seconds: float,
+    step_seconds: float,
+) -> list[float]:
+    control = junction.get("control")
+    if control is None:
+        return [float(value) for value in sending]
+    incoming_ids = junction.get("incoming_link_ids")
+    if not isinstance(incoming_ids, list) or len(incoming_ids) != len(sending):
+        raise ValueError("Controlled CTM junctions require aligned incoming link ids.")
+    factors = [
+        _node_control_factor(control, link_id, time_start_seconds, step_seconds)
+        for link_id in incoming_ids
+    ]
+    return [float(value) * factor for value, factor in zip(sending, factors)]
 
 
 def _waterfill(
@@ -343,6 +492,9 @@ def _validate_ctm_topology(
                 "outgoing_cells": outgoing_cells,
                 "turning_proportions": turns,
                 "priorities": priorities,
+                "node_id": junction.get("node_id"),
+                "incoming_link_ids": junction.get("incoming_link_ids"),
+                "control": junction.get("control"),
             }
         )
 
@@ -376,7 +528,11 @@ def _validate_ctm_topology(
     }
 
 
-def _network_ctm_topology(cells: list[dict[str, Any]]) -> dict[str, Any]:
+def _network_ctm_topology(
+    cells: list[dict[str, Any]],
+    micro_link_index: int | None = None,
+    node_controls: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     node_by_id = {node["id"]: node for node in NETWORK["nodes"]}
     links_by_node = {
         node_id: {
@@ -393,7 +549,7 @@ def _network_ctm_topology(cells: list[dict[str, Any]]) -> dict[str, Any]:
         if link["from_node"] not in node_by_id or link["to_node"] not in node_by_id:
             raise ValueError(f"Network link {link['id']} references an unknown node.")
         cell_indexes = link_cells[link_index]
-        if not cell_indexes:
+        if not cell_indexes and link_index != micro_link_index:
             raise ValueError(f"Network link {link['id']} contains no CTM cells.")
         links_by_node[link["from_node"]]["outgoing"].append(link_index)
         links_by_node[link["to_node"]]["incoming"].append(link_index)
@@ -416,16 +572,41 @@ def _network_ctm_topology(cells: list[dict[str, Any]]) -> dict[str, Any]:
     for node in NETWORK["nodes"]:
         links = links_by_node[node["id"]]
         if node["type"] == "junction":
+            incoming_cells = [
+                link_cells[index][-1]
+                for index in links["incoming"]
+                if link_cells[index]
+            ]
+            outgoing_cells = [
+                link_cells[index][0]
+                for index in links["outgoing"]
+                if link_cells[index]
+            ]
+            if not incoming_cells or not outgoing_cells:
+                boundary_nodes = (
+                    {
+                        _LINKS[micro_link_index]["from_node"],
+                        _LINKS[micro_link_index]["to_node"],
+                    }
+                    if micro_link_index is not None
+                    else set()
+                )
+                if node["id"] not in boundary_nodes:
+                    raise ValueError("Micro bridge can only replace an interior corridor link.")
+                continue
             topology["junctions"].append(
                 {
-                    "incoming_cells": [
-                        link_cells[index][-1] for index in links["incoming"]
-                    ],
-                    "outgoing_cells": [
-                        link_cells[index][0] for index in links["outgoing"]
-                    ],
+                    "incoming_cells": incoming_cells,
+                    "outgoing_cells": outgoing_cells,
                     "turning_proportions": node.get("turning_proportions"),
                     "priorities": node.get("priorities"),
+                    "node_id": node["id"],
+                    "incoming_link_ids": [
+                        _LINKS[index]["id"]
+                        for index in links["incoming"]
+                        if link_cells[index]
+                    ],
+                    "control": (node_controls or {}).get(node["id"]),
                 }
             )
         elif node["type"] == "sink":
@@ -434,6 +615,26 @@ def _network_ctm_topology(cells: list[dict[str, Any]]) -> dict[str, Any]:
             )
         elif node["type"] != "origin":
             raise ValueError(f"Unknown network node type: {node['type']}.")
+    if micro_link_index is not None:
+        micro_link = _LINKS[micro_link_index]
+        predecessors = [
+            index for index, link in enumerate(_LINKS)
+            if link["to_node"] == micro_link["from_node"]
+        ]
+        successors = [
+            index for index, link in enumerate(_LINKS)
+            if link["from_node"] == micro_link["to_node"]
+        ]
+        if (
+            len(predecessors) != 1
+            or len(successors) != 1
+            or not link_cells[predecessors[0]]
+            or not link_cells[successors[0]]
+        ):
+            raise ValueError("Micro bridge requires one upstream and downstream CTM link.")
+        topology["internal_connections"].append(
+            (link_cells[predecessors[0]][-1], link_cells[successors[0]][0])
+        )
     return _validate_ctm_topology(topology, len(cells))
 
 
@@ -450,6 +651,8 @@ def _simulate_ctm(
     speed_factor_schedule: Sequence[Sequence[float]] | None = None,
     receiving_enabled_schedule: Sequence[Sequence[bool]] | None = None,
     topology: dict[str, Any] | None = None,
+    micro_bridge: dict[str, Any] | None = None,
+    micro_schedule: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if (
         not cells
@@ -463,6 +666,10 @@ def _simulate_ctm(
         raise ValueError("speed_factor_schedule length must match demand_per_step.")
     if receiving_enabled_schedule is not None and len(receiving_enabled_schedule) != len(demand_per_step):
         raise ValueError("receiving_enabled_schedule length must match demand_per_step.")
+    if micro_bridge is not None and (
+        micro_schedule is None or len(micro_schedule) != len(demand_per_step)
+    ):
+        raise ValueError("micro_schedule must align with demand_per_step when enabled.")
 
     for schedule_name, schedule in (
         ("capacity_factor_schedule", capacity_factor_schedule),
@@ -486,6 +693,10 @@ def _simulate_ctm(
         raise ValueError("Initial CTM counts must fit each cell's storage.")
     if not math.isfinite(initial_origin_queue) or initial_origin_queue < 0:
         raise ValueError("initial_origin_queue must be a non-negative finite number.")
+    micro_state: dict[str, Any] | None = (
+        {"vehicles": [], "next_id": 1, "entry_queue_pcu": 0.0}
+        if micro_bridge is not None else None
+    )
     initial_inventory = sum(counts) + initial_origin_queue
     origin_queue = initial_origin_queue
     cumulative_demand = 0.0
@@ -497,6 +708,9 @@ def _simulate_ctm(
     max_cfl = 0.0
     max_relative_mass_error = 0.0
     max_storage_excess = 0.0
+    max_micro_relative_mass_error = 0.0
+    node_control_reduced_sending_pcu = 0.0
+    fd_adjusted_cell_steps = 0
     min_cell_count = min(counts, default=0.0)
     states: list[dict[str, Any]] = []
 
@@ -510,6 +724,7 @@ def _simulate_ctm(
 
         sending: list[float] = []
         receiving: list[float] = []
+        effective_capacity_factors: list[float] = []
         for index, cell in enumerate(cells):
             capacity_factor = (
                 float(capacity_factor_schedule[step][index])
@@ -521,9 +736,12 @@ def _simulate_ctm(
                 if speed_factor_schedule is not None
                 else float(cell.get("speed_factor", 1.0))
             )
-            eff_lambda, eff_omega = _effective_cell_waves(
+            eff_lambda, eff_omega, effective_capacity_factor, fd_clamped = _effective_cell_waves(
                 cell, capacity_factor, speed_factor
             )
+            if fd_clamped:
+                fd_adjusted_cell_steps += 1
+            effective_capacity_factors.append(effective_capacity_factor)
             cell_cfl = max(eff_lambda, eff_omega)
             max_cfl = max(max_cfl, cell_cfl)
             if cell_cfl > 1.0 + 1e-12:
@@ -531,7 +749,7 @@ def _simulate_ctm(
             sending.append(
                 min(
                     eff_lambda * counts[index],
-                    float(cell["capacity_per_step"]) * capacity_factor,
+                    float(cell["capacity_per_step"]) * effective_capacity_factor,
                 )
             )
             receiving_enabled = (
@@ -541,7 +759,7 @@ def _simulate_ctm(
             )
             receiving.append(
                 min(
-                    float(cell["capacity_per_step"]) * capacity_factor,
+                    float(cell["capacity_per_step"]) * effective_capacity_factor,
                     eff_omega * max(0.0, float(cell["storage"]) - counts[index]),
                 )
                 if receiving_enabled
@@ -565,15 +783,92 @@ def _simulate_ctm(
         )
 
         for source, target in network["internal_connections"]:
+            if (
+                micro_bridge is not None
+                and source == micro_bridge["source_cell"]
+                and target == micro_bridge["target_cell"]
+            ):
+                continue
             flows, _ = _node_flows(
                 [sending[source]], [receiving[target]], [[1.0]], [1.0]
             )
             cell_outflows[source] = flows[0]
             cell_inflows[target] = flows[0]
 
+        micro_step: dict[str, Any] | None = None
+        if micro_bridge is not None and micro_state is not None and micro_schedule is not None:
+            micro_link = _LINKS[int(micro_bridge["link_index"])]
+            impact = micro_schedule[step]
+            speed_factor = float(impact["speed_factor"])
+            capacity_factor = float(impact["capacity_factor"])
+            closed = bool(impact["closed"])
+            idm_params = {**DEFAULT_IDM, "v0": float(micro_bridge["free_speed_mps"]) * max(0.05, speed_factor)}
+            idm_capacity, _ = idm_equilibrium_capacity(idm_params)
+            matched_capacity_per_lane = min(
+                float(micro_bridge["macro_capacity_per_hour_per_lane"]) * capacity_factor,
+                idm_capacity,
+            )
+            matched_capacity = matched_capacity_per_lane * int(micro_bridge["lanes"])
+            capacity_pcu = matched_capacity * step_seconds / 3600
+            exit_limit = math.floor(
+                min(receiving[int(micro_bridge["target_cell"])], capacity_pcu) + 1e-12
+            )
+            inventory_before = len(micro_state["vehicles"]) + float(micro_state["entry_queue_pcu"])
+            micro_step = advance_micro_bridge(
+                micro_state,
+                length_m=float(micro_bridge["length_m"]),
+                lanes=int(micro_bridge["lanes"]),
+                step_seconds=step_seconds,
+                entry_offer_pcu=sending[int(micro_bridge["source_cell"])],
+                entry_capacity_pcu=capacity_pcu,
+                exit_limit=exit_limit,
+                params=idm_params,
+                allow_entry=not closed and capacity_factor > 0,
+                allow_exit=not closed and capacity_factor > 0,
+                pause_vehicles=closed,
+            )
+            cell_outflows[int(micro_bridge["source_cell"])] = float(micro_step["entry_flow_pcu"])
+            cell_inflows[int(micro_bridge["target_cell"])] = float(micro_step["exits"])
+            inventory_after = len(micro_state["vehicles"]) + float(micro_state["entry_queue_pcu"])
+            micro_balance_error = (
+                inventory_before
+                + float(micro_step["entry_flow_pcu"])
+                - float(micro_step["exits"])
+                - inventory_after
+            )
+            max_micro_relative_mass_error = max(
+                max_micro_relative_mass_error,
+                abs(micro_balance_error) / max(1.0, inventory_before + float(micro_step["entry_flow_pcu"])),
+            )
+            if abs(micro_balance_error) > 1e-8 * max(1.0, inventory_before + float(micro_step["entry_flow_pcu"])):
+                raise RuntimeError("Micro bridge vehicle conservation invariant failed.")
+            micro_step.update(
+                {
+                    "capacity_factor": capacity_factor,
+                    "speed_factor": speed_factor,
+                    "closed": closed,
+                    "matched_capacity_pcu_per_hour": matched_capacity,
+                    "idm_capacity_pcu_per_hour_per_lane": idm_capacity,
+                    "macro_capacity_pcu_per_hour_per_lane": float(micro_bridge["macro_capacity_per_hour_per_lane"]),
+                }
+            )
+
         for junction in network["junctions"]:
+            node_sending = [
+                sending[index] for index in junction["incoming_cells"]
+            ]
+            controlled_sending = _apply_node_control(
+                junction,
+                node_sending,
+                step * step_seconds,
+                step_seconds,
+            )
+            node_control_reduced_sending_pcu += math.fsum(
+                raw - controlled
+                for raw, controlled in zip(node_sending, controlled_sending)
+            )
             incoming_flows, movement_flows = _node_flows(
-                [sending[index] for index in junction["incoming_cells"]],
+                controlled_sending,
                 [receiving[index] for index in junction["outgoing_cells"]],
                 junction["turning_proportions"],
                 junction["priorities"],
@@ -617,12 +912,22 @@ def _simulate_ctm(
         cumulative_demand += demand
         total_inflow += inflow
         total_outflow += outflow
-        total_system_time_pcu_seconds += sum(counts) * step_seconds
+        micro_inventory = (
+            len(micro_state["vehicles"]) + float(micro_state["entry_queue_pcu"])
+            if micro_state is not None else 0.0
+        )
+        total_system_time_pcu_seconds += (sum(counts) + micro_inventory) * step_seconds
         total_origin_queue_time_pcu_seconds += origin_queue * step_seconds
-        total_distance_pcu_m += sum(cell_outflows) * cell_length_m
+        if micro_bridge is None:
+            total_distance_pcu_m += sum(cell_outflows) * cell_length_m
+        else:
+            total_distance_pcu_m += (
+                sum(cell_outflows) * cell_length_m
+                + float(micro_step["distance_m"] if micro_step is not None else 0.0)
+            )
         system_input = cumulative_demand if buffer_origin_demand else total_inflow
         mass_balance_error = (
-            initial_inventory + system_input - total_outflow - sum(counts) - origin_queue
+            initial_inventory + system_input - total_outflow - sum(counts) - micro_inventory - origin_queue
         )
         rel_error = abs(mass_balance_error) / max(1.0, system_input)
         max_relative_mass_error = max(max_relative_mass_error, rel_error)
@@ -631,11 +936,14 @@ def _simulate_ctm(
         states.append(
             {
                 "counts": counts.copy(),
+                "cell_outflows": cell_outflows.copy(),
+                "effective_capacity_factors": effective_capacity_factors,
                 "origin_queue": origin_queue,
                 "cumulative_demand": cumulative_demand,
                 "total_inflow": total_inflow,
                 "total_outflow": total_outflow,
                 "mass_balance_error": mass_balance_error,
+                "micro": dict(micro_step) if micro_step is not None else None,
             }
         )
 
@@ -654,6 +962,11 @@ def _simulate_ctm(
             "inv_02_max_cfl": max_cfl,
             "inv_06_max_storage_excess_pcu": max_storage_excess,
             "inv_09_min_cell_count_pcu": min_cell_count,
+            "inv_01_micro_bridge_max_relative_mass_error": max_micro_relative_mass_error,
+            "inv_01_micro_bridge_mass_passed": max_micro_relative_mass_error <= 1e-8,
+            "node_control_reduced_sending_pcu": node_control_reduced_sending_pcu,
+            "inv_02_dynamic_fd_adjusted_cell_steps": fd_adjusted_cell_steps,
+            "warning_codes": ["E-SIM-012"] if fd_adjusted_cell_steps else [],
             "all_passed": True,
         },
         "states": states,
@@ -672,7 +985,14 @@ def _run_once(
     impact_steps: Sequence[dict[str, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     cells: list[dict[str, float | int]] = []
+    micro_link_index = (
+        _LINK_INDEX[scenario["micro_link_id"]]
+        if scenario.get("micro_link_id") is not None
+        else None
+    )
     for link_index, link in enumerate(_LINKS):
+        if link_index == micro_link_index:
+            continue
         free_speed, critical_density, jam_density, backward_wave_speed = (
             _triangular_parameters(link)
         )
@@ -749,7 +1069,70 @@ def _run_once(
             spd_schedule.append(step_spds)
             receiving_enabled_schedule.append(step_receiving_enabled)
 
+    micro_bridge: dict[str, Any] | None = None
+    micro_schedule: list[dict[str, Any]] | None = None
+    if micro_link_index is not None:
+        micro_link = _LINKS[micro_link_index]
+        topology = _network_ctm_topology(
+            cells, micro_link_index, scenario.get("node_controls")
+        )
+        predecessors = [
+            index for index, link in enumerate(_LINKS)
+            if link["to_node"] == micro_link["from_node"]
+        ]
+        successors = [
+            index for index, link in enumerate(_LINKS)
+            if link["from_node"] == micro_link["to_node"]
+        ]
+        upstream_cells = [
+            index for index, cell in enumerate(cells)
+            if int(cell["link_index"]) == predecessors[0]
+        ]
+        downstream_cells = [
+            index for index, cell in enumerate(cells)
+            if int(cell["link_index"]) == successors[0]
+        ]
+        macro_capacity = float(micro_link["capacity_pcu_per_hour_per_lane"])
+        micro_params = {**DEFAULT_IDM, "v0": float(micro_link["free_speed_mps"])}
+        idm_capacity, _ = idm_equilibrium_capacity(micro_params)
+        relative_capacity_gap = abs(idm_capacity - macro_capacity) / max(macro_capacity, 1e-12)
+        micro_bridge = {
+            "link_index": micro_link_index,
+            "source_cell": upstream_cells[-1],
+            "target_cell": downstream_cells[0],
+            "length_m": float(micro_link["length_m"]),
+            "lanes": int(micro_link["lanes"]),
+            "free_speed_mps": float(micro_link["free_speed_mps"]),
+            "macro_capacity_per_hour_per_lane": macro_capacity,
+            "macro_jam_density_per_km_per_lane": float(micro_link["jam_density_pcu_per_km_per_lane"]),
+            "idm_jam_density_per_km_per_lane": idm_jam_density(micro_params),
+            "base_idm_capacity_pcu_per_hour_per_lane": idm_capacity,
+            "relative_capacity_gap": relative_capacity_gap,
+        }
+        micro_schedule = []
+        for step in range(number_of_steps):
+            step_impact = (
+                impact_steps[min(len(impact_steps) - 1, step // steps_per_minute)]
+                if impact_steps else None
+            )
+            link_impact = step_impact[micro_link["id"]] if step_impact is not None else None
+            is_closed = micro_link["id"] == scenario["closed_link_id"] or (
+                link_impact is not None and not bool(link_impact["passable"])
+            )
+            micro_schedule.append(
+                {
+                    "capacity_factor": float(link_impact["phi_q"]) if link_impact else 1.0,
+                    "speed_factor": float(link_impact["phi_v"]) if link_impact else 1.0,
+                    "closed": is_closed,
+                }
+            )
+    else:
+        topology = _network_ctm_topology(
+            cells, node_controls=scenario.get("node_controls")
+        )
+
     snapshots: list[dict[str, float]] = []
+    link_snapshots: list[dict[str, Any]] = []
     closed_link_id = scenario["closed_link_id"]
     effective_demand = (
         scenario["demand_pcu_per_hour"] * (1 - reduction_percent / 100)
@@ -770,7 +1153,9 @@ def _run_once(
         capacity_factor_schedule=cap_schedule,
         speed_factor_schedule=spd_schedule,
         receiving_enabled_schedule=receiving_enabled_schedule,
-        topology=_network_ctm_topology(cells),
+        topology=topology,
+        micro_bridge=micro_bridge,
+        micro_schedule=micro_schedule,
     )
     counts = ctm["counts"]
     total_inflow = ctm["total_inflow"]
@@ -782,26 +1167,120 @@ def _run_once(
     total_distance_pcu_m = ctm["total_distance_pcu_m"]
     mass_balance_error = ctm["mass_balance_error"]
 
+    link_cell_indexes_by_link = {
+        link["id"]: [
+            index for index, cell in enumerate(cells) if cell["link_index"] == link_index
+        ]
+        for link_index, link in enumerate(_LINKS)
+    }
+
     for step, state in enumerate(ctm["states"]):
         if (step + 1) % steps_per_minute == 0 or step + 1 == number_of_steps:
             state_counts = state["counts"]
-            step_cap_factors = cap_schedule[step] if cap_schedule is not None else None
+            step_cap_factors = state["effective_capacity_factors"]
             step_spd_factors = spd_schedule[step] if spd_schedule is not None else None
-            snapshots.append(
+            step_micro = state.get("micro")
+            link_speeds: dict[str, float] = {}
+            for link in _LINKS:
+                idxs = link_cell_indexes_by_link[link["id"]]
+                if not idxs and micro_bridge is not None and link["id"] == _LINKS[micro_link_index]["id"]:
+                    link_speeds[link["id"]] = round(float(step_micro["average_speed_mps"]) * 3.6, 3)
+                    continue
+                if sum(state_counts[i] for i in idxs) <= 1e-12:
+                    link_speeds[link["id"]] = 0.0
+                    continue
+                link_cells = [cells[i] for i in idxs]
+                link_counts = [state_counts[i] for i in idxs]
+                link_speeds[link["id"]] = round(
+                    _average_speed_kmh(
+                        link_cells,
+                        link_counts,
+                        capacity_factors=(
+                            [step_cap_factors[i] for i in idxs]
+                            if step_cap_factors is not None
+                            else None
+                        ),
+                        speed_factors=(
+                            [step_spd_factors[i] for i in idxs]
+                            if step_spd_factors is not None
+                            else [1.0] * len(idxs)
+                        ),
+                    ),
+                    3,
+                )
+            link_cells_counts = {
+                link["id"]: [
+                    round(state_counts[i], 3)
+                    for i in link_cell_indexes_by_link[link["id"]]
+                ]
+                for link in _LINKS
+            }
+            if micro_bridge is not None and step_micro is not None:
+                link_cells_counts[_LINKS[micro_link_index]["id"]] = [
+                    round(float(step_micro["vehicle_count"]) + float(step_micro["entry_queue_pcu"]), 3)
+                ]
+            window_states = ctm["states"][
+                max(0, step + 1 - steps_per_minute) : step + 1
+            ]
+            mean_cell_outflows = [
+                sum(window["cell_outflows"][cell_index] for window in window_states)
+                / len(window_states)
+                for cell_index in range(len(cells))
+            ]
+            flow_rates_pcu_per_hour = [
+                flow * 3600 / STEP_SECONDS for flow in mean_cell_outflows
+            ]
+            if micro_bridge is not None:
+                micro_link_id = _LINKS[micro_link_index]["id"]
+                micro_exits = [
+                    float(window["micro"]["exits"]) if window.get("micro") else 0.0
+                    for window in window_states
+                ]
+                micro_flow_rate = sum(micro_exits) / len(micro_exits) * 3600 / STEP_SECONDS
+            else:
+                micro_link_id = None
+                micro_flow_rate = 0.0
+            step_impact = (
+                impact_steps[min(len(impact_steps) - 1, step // steps_per_minute)]
+                if impact_steps
+                else None
+            )
+            link_snapshots.append(
                 {
                     "minute": (step + 1) * STEP_SECONDS / 60,
-                    "vehicles_in_network": sum(state_counts),
-                    "origin_queue_pcu": state["origin_queue"],
-                    "average_speed_kmh": _average_speed_kmh(
+                    "links": _link_state_snapshot(
                         cells,
                         state_counts,
-                        capacity_factors=step_cap_factors,
-                        speed_factors=step_spd_factors,
+                        flow_rates_pcu_per_hour,
+                        closed_link_id,
+                        step_impact,
+                        step_cap_factors,
+                        step_spd_factors,
+                        step_micro,
+                        micro_flow_rate,
+                        _LINKS[micro_link_index]["id"] if micro_bridge is not None else None,
                     ),
                 }
             )
+            snapshots.append(
+                {
+                    "minute": (step + 1) * STEP_SECONDS / 60,
+                    "vehicles_in_network": sum(state_counts) + (
+                        float(step_micro["vehicle_count"]) + float(step_micro["entry_queue_pcu"])
+                        if step_micro is not None else 0.0
+                    ),
+                    "origin_queue_pcu": state["origin_queue"],
+                    "average_speed_kmh": _combined_average_speed_kmh(
+                        cells, state_counts, step_micro,
+                        capacity_factors=step_cap_factors,
+                        speed_factors=step_spd_factors,
+                    ),
+                    "link_speeds_kmh": link_speeds,
+                    "link_cells_counts": link_cells_counts,
+                }
+            )
 
-    final_cap_factors = cap_schedule[-1] if cap_schedule is not None else None
+    final_cap_factors = ctm["states"][-1]["effective_capacity_factors"]
     final_spd_factors = spd_schedule[-1] if spd_schedule is not None else None
     final_impact = impact_steps[-1] if impact_steps else None
 
@@ -811,6 +1290,47 @@ def _run_once(
         link_cell_indexes = [
             index for index, cell in enumerate(cells) if cell["link_index"] == link_index
         ]
+        link_micro = (
+            ctm["states"][-1]["micro"]
+            if micro_bridge is not None and link_index == micro_link_index
+            else None
+        )
+        if not link_cell_indexes and link_micro is not None:
+            link_imp = final_impact[link["id"]] if final_impact is not None else None
+            link_closed = link["id"] == closed_link_id or (
+                link_imp is not None and not link_imp["passable"]
+            )
+            clearance_capacity_factor = float(link_imp["phi_q"]) if link_imp else 1.0
+            clearance_speed_factor = float(link_imp["phi_v"]) if link_imp else 1.0
+            density = (
+                float(link_micro["vehicle_count"]) + float(link_micro["entry_queue_pcu"])
+            ) * 1000 / (int(link["lanes"]) * float(link["length_m"]))
+            jam_density = float(link["jam_density_pcu_per_km_per_lane"])
+            critical_density = (
+                float(link["capacity_pcu_per_hour_per_lane"])
+                / 3600.0
+                / float(link["free_speed_mps"])
+                * 1000.0
+            )
+            threshold = critical_density * clearance_capacity_factor / max(clearance_speed_factor, 1e-12)
+            congested = density > threshold
+            congested_length_m += float(link["length_m"]) if congested else 0.0
+            link_results.append(
+                {
+                    "id": link["id"],
+                    "name": link["name"],
+                    "closed": link_closed,
+                    "congestion_ratio": min(1.0, density / max(jam_density, 1e-12)),
+                    "congested_length_m": float(link["length_m"]) if congested else 0.0,
+                    "average_speed_kmh": float(link_micro["average_speed_mps"]) * 3.6,
+                    "capacity_factor": 0.0 if link_closed else clearance_capacity_factor,
+                    "speed_factor": 0.0 if link_closed else clearance_speed_factor,
+                    "clearance_capacity_factor": clearance_capacity_factor,
+                    "clearance_speed_factor": clearance_speed_factor,
+                    "model": "IDM-MOBIL",
+                }
+            )
+            continue
         densities = [
             counts[index] / (int(cells[index]["lanes"]) * CELL_LENGTH_M)
             for index in link_cell_indexes
@@ -825,8 +1345,19 @@ def _run_once(
         clearance_speed_factor = (
             float(link_imp["phi_v"]) if link_imp is not None else 1.0
         )
-        threshold = float(cells[link_cell_indexes[0]]["critical_density"]) * (
-            clearance_capacity_factor / max(clearance_speed_factor, 1e-12)
+        effective_clearance_capacity_factor = final_cap_factors[
+            link_cell_indexes[0]
+        ]
+        effective_fd = _effective_cell_fd(
+            cells[link_cell_indexes[0]],
+            effective_clearance_capacity_factor,
+            clearance_speed_factor,
+        )
+        threshold = (
+            float(effective_fd["critical_density"])
+            if effective_fd is not None
+            else float(cells[link_cell_indexes[0]]["critical_density"])
+            * clearance_capacity_factor / max(clearance_speed_factor, 1e-12)
         )
         congested_cells = sum(density > threshold for density in densities)
         congested_length_m += congested_cells * CELL_LENGTH_M
@@ -846,14 +1377,14 @@ def _run_once(
                         cells,
                         counts,
                         link_cell_indexes,
-                        capacity_factor=clearance_capacity_factor,
+                        capacity_factor=effective_clearance_capacity_factor,
                         speed_factor=clearance_speed_factor,
                     )
                     if sum(counts[index] for index in link_cell_indexes) > 1e-12
                     else 0.0
                 ),
                 "capacity_factor": (
-                    0.0 if link_closed else clearance_capacity_factor
+                    0.0 if link_closed else effective_clearance_capacity_factor
                 ),
                 "speed_factor": 0.0 if link_closed else clearance_speed_factor,
                 "clearance_capacity_factor": clearance_capacity_factor,
@@ -892,9 +1423,10 @@ def _run_once(
         "in_network_delay_pcu_hours": in_network_delay_pcu_hours,
         "origin_queue_wait_pcu_hours": origin_queue_wait_pcu_hours,
         "total_distance_pcu_km": total_distance_pcu_m / 1000,
-        "average_speed_kmh": _average_speed_kmh(
+        "average_speed_kmh": _combined_average_speed_kmh(
             cells,
             counts,
+            ctm["states"][-1].get("micro"),
             capacity_factors=final_cap_factors,
             speed_factors=final_spd_factors,
         ),
@@ -902,9 +1434,21 @@ def _run_once(
         "requested_pcu": ctm["cumulative_demand"],
         "entered_pcu": total_inflow,
         "exited_pcu": total_outflow,
-        "remaining_pcu": sum(counts),
+        "remaining_pcu": sum(counts) + (
+            int(ctm["states"][-1]["micro"]["vehicle_count"])
+            + float(ctm["states"][-1]["micro"]["entry_queue_pcu"])
+            if ctm["states"][-1].get("micro") else 0.0
+        ),
         "origin_queue_pcu": ctm["origin_queue"],
-        "remaining_system_pcu": sum(counts) + ctm["origin_queue"],
+        "remaining_system_pcu": (
+            sum(counts)
+            + ctm["origin_queue"]
+            + (
+                int(ctm["states"][-1]["micro"]["vehicle_count"])
+                + float(ctm["states"][-1]["micro"]["entry_queue_pcu"])
+                if ctm["states"][-1].get("micro") else 0.0
+            )
+        ),
         "mass_balance_error_pcu": mass_balance_error,
     }
     validity = (
@@ -925,9 +1469,25 @@ def _run_once(
         "metrics": metrics,
         "links": link_results,
         "series": snapshots,
+        "link_series": link_snapshots,
         "invariants": ctm["invariants"],
         "validity": validity,
     }
+    if micro_bridge is not None:
+        result["micro_coupling"] = {
+            "link_id": _LINKS[micro_link_index]["id"],
+            "method": "CTM sending/receiving ↔ IDM-MOBIL with CAR PCE=1",
+            "vehicle_class": "CAR",
+            "pce": 1.0,
+            "matched_flux_rule": "min(macro capacity × impact factor, IDM equilibrium capacity)",
+            "macro_capacity_pcu_per_hour_per_lane": micro_bridge["macro_capacity_per_hour_per_lane"],
+            "idm_capacity_pcu_per_hour_per_lane": micro_bridge["base_idm_capacity_pcu_per_hour_per_lane"],
+            "relative_capacity_gap": micro_bridge["relative_capacity_gap"],
+            "macro_jam_density_pcu_per_km_per_lane": micro_bridge["macro_jam_density_per_km_per_lane"],
+            "idm_jam_density_veh_per_km_per_lane": micro_bridge["idm_jam_density_per_km_per_lane"],
+            "parameter_status": "U: synthetic defaults; requires local calibration",
+            "mass_balance_error_pcu": ctm["mass_balance_error"],
+        }
     result["output_sha256"] = _digest(result)
     return result
 
@@ -951,22 +1511,28 @@ def _cell_speed_kmh(
     if cap_factor <= 0.0:
         return 0.0
     density = count / (int(cell["lanes"]) * CELL_LENGTH_M)
-    eff_free_speed = float(cell["free_speed"]) * speed_factor
-    eff_crit = float(cell["critical_density"]) * (cap_factor / max(speed_factor, 1e-12))
-    jam_d = float(cell["jam_density"])
-    if density <= eff_crit:
-        speed = eff_free_speed
-    else:
+    fd = _effective_cell_fd(cell, cap_factor, speed_factor)
+    if fd is None:
+        eff_free_speed = float(cell["free_speed"]) * speed_factor
+        eff_crit = float(cell["critical_density"]) * (
+            cap_factor / max(speed_factor, 1e-12)
+        )
+        jam_d = float(cell["jam_density"])
         eff_wave = (
             float(cell["backward_wave_speed"])
             * cap_factor
             * (jam_d - float(cell["critical_density"]))
             / max(1e-12, jam_d - eff_crit)
         )
-        speed = max(
-            0.5,
-            eff_wave * (jam_d - density) / max(density, 1e-12),
-        )
+    else:
+        eff_free_speed = float(fd["free_speed_mps"])
+        eff_crit = float(fd["critical_density"])
+        jam_d = float(fd["jam_density"])
+        eff_wave = float(fd["backward_wave_speed_mps"])
+    if density <= eff_crit:
+        speed = eff_free_speed
+    else:
+        speed = max(0.5, eff_wave * (jam_d - density) / max(density, 1e-12))
     return speed * 3.6
 
 
@@ -979,12 +1545,22 @@ def _average_speed_kmh(
 ) -> float:
     total_vehicles = sum(counts)
     if total_vehicles <= 1e-12:
-        if speed_factors is not None:
-            min_speed = min(
-                float(cell["free_speed"]) * float(spd)
-                for cell, spd in zip(cells, speed_factors)
+        if speed_factors is not None or capacity_factors is not None:
+            return min(
+                _cell_speed_kmh(
+                    cell,
+                    0.0,
+                    capacity_factor=(
+                        float(capacity_factors[index])
+                        if capacity_factors is not None else None
+                    ),
+                    speed_factor=(
+                        float(speed_factors[index])
+                        if speed_factors is not None else 1.0
+                    ),
+                )
+                for index, cell in enumerate(cells)
             )
-            return min_speed * 3.6
         return _free_speed_mps() * 3.6
     weighted_speed = sum(
         count
@@ -1001,6 +1577,32 @@ def _average_speed_kmh(
         for idx, (cell, count) in enumerate(zip(cells, counts))
     )
     return weighted_speed / total_vehicles
+
+
+def _combined_average_speed_kmh(
+    cells: list[dict[str, Any]],
+    counts: list[float],
+    micro_state: dict[str, Any] | None,
+    *,
+    capacity_factors: Sequence[float] | None = None,
+    speed_factors: Sequence[float] | None = None,
+) -> float:
+    ctm_count = sum(counts)
+    ctm_speed = _average_speed_kmh(
+        cells,
+        counts,
+        capacity_factors=capacity_factors,
+        speed_factors=speed_factors,
+    )
+    if micro_state is None:
+        return ctm_speed
+    micro_count = int(micro_state["vehicle_count"])
+    queue = float(micro_state["entry_queue_pcu"])
+    micro_speed = float(micro_state["average_speed_mps"]) * 3.6
+    total = ctm_count + micro_count + queue
+    if total <= 1e-12:
+        return ctm_speed
+    return (ctm_count * ctm_speed + micro_count * micro_speed) / total
 
 
 def _link_average_speed_kmh(
@@ -1025,11 +1627,126 @@ def _link_average_speed_kmh(
     )
 
 
+def _link_state_snapshot(
+    cells: list[dict[str, Any]],
+    counts: Sequence[float],
+    flow_rates_pcu_per_hour: Sequence[float],
+    closed_link_id: str | None,
+    impact_step: dict[str, dict[str, Any]] | None,
+    capacity_factors: Sequence[float] | None,
+    speed_factors: Sequence[float] | None,
+    micro_state: dict[str, Any] | None = None,
+    micro_flow_rate: float = 0.0,
+    micro_link_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Build keyed link telemetry from CTM state and its boundary flows."""
+    out: list[dict[str, Any]] = []
+    for link_index, link in enumerate(_LINKS):
+        indexes = [
+            index for index, cell in enumerate(cells)
+            if int(cell["link_index"]) == link_index
+        ]
+        impact = impact_step.get(link["id"]) if impact_step is not None else None
+        is_closed = link["id"] == closed_link_id or (
+            impact is not None and not bool(impact.get("passable", True))
+        )
+        capacity_factor = (
+            float(capacity_factors[indexes[0]])
+            if capacity_factors is not None and indexes
+            else (float(impact.get("phi_q", 1.0)) if impact is not None else 1.0)
+        )
+        speed_factor = (
+            float(speed_factors[indexes[0]])
+            if speed_factors is not None and indexes
+            else (float(impact.get("phi_v", 1.0)) if impact is not None else 1.0)
+        )
+        if not indexes:
+            if micro_state is None or link["id"] != micro_link_id:
+                continue
+            lanes = int(link["lanes"])
+            length_m = float(link["length_m"])
+            occupancy = float(micro_state["vehicle_count"]) + float(micro_state["entry_queue_pcu"])
+            density = occupancy * 1000 / max(lanes * length_m, 1e-12)
+            jam_density = float(link["jam_density_pcu_per_km_per_lane"])
+            critical_density = (
+                float(link["capacity_pcu_per_hour_per_lane"])
+                / 3600.0
+                / float(link["free_speed_mps"])
+                * 1000.0
+            )
+            threshold = critical_density * capacity_factor / max(speed_factor, 1e-12)
+            out.append(
+                {
+                    "id": link["id"],
+                    "closed": is_closed,
+                    "density_pcu_per_km_per_lane": density,
+                    "congestion_ratio": min(1.0, max(0.0, density / max(jam_density, 1e-12))),
+                    "congested_length_m": length_m if density > threshold else 0.0,
+                    "average_speed_kmh": float(micro_state["average_speed_mps"]) * 3.6,
+                    "flow_pcu_per_hour": max(0.0, float(micro_flow_rate)),
+                    "capacity_factor": 0.0 if is_closed else capacity_factor,
+                    "speed_factor": 0.0 if is_closed else speed_factor,
+                    "model": "IDM-MOBIL",
+                }
+            )
+            continue
+        lane_length_m = sum(int(cells[index]["lanes"]) * CELL_LENGTH_M for index in indexes)
+        density_pcu_per_km_per_lane = (
+            sum(float(counts[index]) for index in indexes) * 1000
+            / max(lane_length_m, 1e-12)
+        )
+        jam_density_pcu_per_km_per_lane = float(cells[indexes[0]]["jam_density"]) * 1000
+        effective_fd = _effective_cell_fd(
+            cells[indexes[0]], capacity_factor, speed_factor
+        )
+        threshold = (
+            float(effective_fd["critical_density"])
+            if effective_fd is not None
+            else float(cells[indexes[0]]["critical_density"])
+            * capacity_factor / max(speed_factor, 1e-12)
+        )
+        congested_length_m = sum(
+            CELL_LENGTH_M
+            for index in indexes
+            if float(counts[index])
+            / (int(cells[index]["lanes"]) * CELL_LENGTH_M)
+            > threshold
+        )
+        out.append(
+            {
+                "id": link["id"],
+                "closed": is_closed,
+                "density_pcu_per_km_per_lane": density_pcu_per_km_per_lane,
+                "congestion_ratio": min(
+                    1.0,
+                    max(
+                        0.0,
+                        density_pcu_per_km_per_lane
+                        / max(jam_density_pcu_per_km_per_lane, 1e-12),
+                    ),
+                ),
+                "congested_length_m": congested_length_m,
+                "average_speed_kmh": _link_average_speed_kmh(
+                    cells,
+                    list(counts),
+                    indexes,
+                    capacity_factor=capacity_factor,
+                    speed_factor=speed_factor,
+                ),
+                "flow_pcu_per_hour": max(0.0, float(flow_rates_pcu_per_hour[indexes[-1]])),
+                "capacity_factor": 0.0 if is_closed else capacity_factor,
+                "speed_factor": 0.0 if is_closed else speed_factor,
+            }
+        )
+    return out
+
+
 def run_scenario(payload: Any) -> dict[str, Any]:
     """Run baseline and intervention with the same deterministic scenario inputs."""
     scenario = validate_request(payload)
 
     rainfall_depths_mm_per_step: list[float] | None = None
+    rainfall_series_source: str | None = None
     if scenario["rainfall_profile"] == "idf_alternating_block":
         idf = scenario["idf_parameters"]
         rainfall_depths_mm_per_step = alternating_block_storm(
@@ -1039,6 +1756,28 @@ def run_scenario(payload: Any) -> dict[str, Any]:
             total_minutes=scenario["duration_minutes"],
             block_minutes=int(idf["block_minutes"]),
         )
+    elif scenario["rainfall_profile"] == "custom_series":
+        if scenario.get("rainfall_series") is not None:
+            rainfall_depths_mm_per_step = [
+                float(v) for v in scenario["rainfall_series"]
+            ]
+            rainfall_series_source = "inline"
+        else:
+            record = ingest_mod.load_ingest(scenario["rainfall_ingest_id"])
+            if record is None:
+                raise ValueError(
+                    f"rainfall_ingest_id {scenario['rainfall_ingest_id']} not found "
+                    "in data/inbox (ingest via POST /internal/v1/ingest first)."
+                )
+            try:
+                rainfall_depths_mm_per_step = (
+                    ingest_mod.precipitation_to_minute_depths(
+                        record, scenario["duration_minutes"]
+                    )
+                )
+            except ValueError as exc:
+                raise ValueError(f"rainfall_ingest_id unusable: {exc}") from exc
+            rainfall_series_source = f"ingest:{record.get('ingest_id')}"
 
     flood_lite = run_flood_lite(
         scenario["rainfall_intensity_mm_per_hour"],
@@ -1050,6 +1789,8 @@ def run_scenario(payload: Any) -> dict[str, Any]:
     flood_lite["rainfall_profile"] = scenario["rainfall_profile"]
     if scenario["rainfall_profile"] == "idf_alternating_block":
         flood_lite["idf_parameters"] = scenario["idf_parameters"]
+    if rainfall_series_source is not None:
+        flood_lite["rainfall_series_source"] = rainfall_series_source
 
     impact_report: dict[str, Any] | None = None
     impact_steps: Sequence[dict[str, dict[str, Any]]] | None = None
@@ -1087,4 +1828,8 @@ def run_scenario(payload: Any) -> dict[str, Any]:
             for key, value in impact_report.items()
             if key != "per_step_links"
         }
+    try:
+        response["invariant_gate"] = invariants_mod.check_run_extras(response)
+    except Exception as exc:  # the gate must never fail a simulation run
+        response["invariant_gate"] = {"ok": False, "error": str(exc)}
     return response

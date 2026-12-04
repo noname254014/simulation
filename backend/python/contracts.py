@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Collection
+import re
+from typing import Any, Collection, Mapping, Sequence
 
 
-CONTRACT_VERSION = "CV-1-prototype"
+CONTRACT_VERSION = "CV-3-node-controls"
 MINUTES_MIN = 5
 MINUTES_MAX = 120
 DEMAND_MAX_PCU_PER_HOUR = 5000
@@ -16,7 +17,8 @@ CURVE_NUMBER_MIN = 30
 CURVE_NUMBER_MAX = 100
 SEED_MAX = 2**31 - 1
 
-VALID_RAINFALL_PROFILES = ("uniform", "idf_alternating_block")
+VALID_RAINFALL_PROFILES = ("uniform", "idf_alternating_block", "custom_series")
+MAX_RAINFALL_DEPTH_PER_MINUTE_MM = 50.0
 VALID_EDGE_DEPTH_MODES = ("max", "length_weighted")
 
 DEFAULT_IDF_PARAMETERS = {
@@ -32,11 +34,15 @@ ALLOWED_REQUEST_FIELDS = frozenset(
         "duration_minutes",
         "demand_pcu_per_hour",
         "closed_link_id",
+        "micro_link_id",
+        "node_controls",
         "demand_reduction_percent",
         "rainfall_intensity_mm_per_hour",
         "curve_number",
         "rainfall_profile",
         "idf_parameters",
+        "rainfall_series",
+        "rainfall_ingest_id",
         "couple_flood_to_traffic",
         "edge_depth_mode",
         "enable_pumps",
@@ -104,10 +110,159 @@ def _validate_idf_parameters(raw: Any, duration_minutes: int) -> dict[str, float
     }
 
 
+def _validate_node_controls(
+    raw: Any,
+    node_approaches: Mapping[str, Sequence[str]] | None,
+    micro_link_id: str | None,
+    link_boundary_nodes: Mapping[str, Sequence[str]] | None,
+) -> dict[str, dict[str, Any]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("node_controls must be an object keyed by junction id.")
+    if not raw:
+        return {}
+    if node_approaches is None:
+        raise ValueError("node_controls are unavailable without network junction metadata.")
+    unknown_nodes = set(raw) - set(node_approaches)
+    if unknown_nodes:
+        raise ValueError(f"Unknown node_controls junction(s): {', '.join(sorted(unknown_nodes))}.")
+
+    normalized: dict[str, dict[str, Any]] = {}
+    for node_id, value in raw.items():
+        if not isinstance(value, dict):
+            raise ValueError(f"node_controls.{node_id} must be an object.")
+        approaches = list(node_approaches[node_id])
+        if micro_link_id is not None and link_boundary_nodes is not None:
+            if node_id in link_boundary_nodes.get(micro_link_id, ()):
+                raise ValueError(
+                    f"node_controls.{node_id} cannot control a boundary of micro_link_id."
+                )
+        mode = value.get("mode")
+        if mode == "stop":
+            unknown = set(value) - {"mode", "stop_factor"}
+            if unknown:
+                raise ValueError(
+                    f"Unknown node_controls.{node_id} field(s): {', '.join(sorted(unknown))}."
+                )
+            factor = _require_finite_number(
+                value.get("stop_factor", 0.55), f"node_controls.{node_id}.stop_factor"
+            )
+            if not 0 <= factor <= 1:
+                raise ValueError(f"node_controls.{node_id}.stop_factor must be within [0,1].")
+            normalized[node_id] = {"mode": "stop", "stop_factor": factor}
+            continue
+
+        if mode != "signal":
+            raise ValueError(f"node_controls.{node_id}.mode must be 'stop' or 'signal'.")
+        signal_mode = value.get("signal_mode")
+        if signal_mode == "average":
+            unknown = set(value) - {"mode", "signal_mode", "green_ratio_by_link"}
+            if unknown:
+                raise ValueError(
+                    f"Unknown node_controls.{node_id} field(s): {', '.join(sorted(unknown))}."
+                )
+            ratios = value.get("green_ratio_by_link")
+            if not isinstance(ratios, dict) or set(ratios) != set(approaches):
+                raise ValueError(
+                    f"node_controls.{node_id}.green_ratio_by_link must cover every incoming link."
+                )
+            normalized[node_id] = {
+                "mode": "signal",
+                "signal_mode": "average",
+                "green_ratio_by_link": {
+                    link_id: _bounded_ratio(
+                        ratios[link_id],
+                        f"node_controls.{node_id}.green_ratio_by_link.{link_id}",
+                    )
+                    for link_id in approaches
+                },
+            }
+            continue
+
+        if signal_mode != "explicit":
+            raise ValueError(
+                f"node_controls.{node_id}.signal_mode must be 'average' or 'explicit'."
+            )
+        unknown = set(value) - {
+            "mode", "signal_mode", "cycle_seconds", "offset_seconds",
+            "green_windows_by_link",
+        }
+        if unknown:
+            raise ValueError(
+                f"Unknown node_controls.{node_id} field(s): {', '.join(sorted(unknown))}."
+            )
+        cycle = _require_finite_number(
+            value.get("cycle_seconds"), f"node_controls.{node_id}.cycle_seconds"
+        )
+        offset = _require_finite_number(
+            value.get("offset_seconds", 0), f"node_controls.{node_id}.offset_seconds"
+        )
+        if not 1 <= cycle <= 3600:
+            raise ValueError(f"node_controls.{node_id}.cycle_seconds must be within [1,3600].")
+        if not 0 <= offset <= cycle:
+            raise ValueError(
+                f"node_controls.{node_id}.offset_seconds must be within [0,cycle_seconds]."
+            )
+        raw_windows = value.get("green_windows_by_link")
+        if not isinstance(raw_windows, dict) or set(raw_windows) != set(approaches):
+            raise ValueError(
+                f"node_controls.{node_id}.green_windows_by_link must cover every incoming link."
+            )
+        windows_by_link: dict[str, list[list[float]]] = {}
+        for link_id in approaches:
+            intervals = raw_windows[link_id]
+            if not isinstance(intervals, list) or len(intervals) > 64:
+                raise ValueError(
+                    f"node_controls.{node_id}.green_windows_by_link.{link_id} must be a list of at most 64 intervals."
+                )
+            normalized_intervals: list[list[float]] = []
+            previous_end = 0.0
+            for index, interval in enumerate(intervals):
+                if not isinstance(interval, list) or len(interval) != 2:
+                    raise ValueError(
+                        f"node_controls.{node_id}.green_windows_by_link.{link_id}[{index}] must be [start,end]."
+                    )
+                start = _require_finite_number(
+                    interval[0],
+                    f"node_controls.{node_id}.green_windows_by_link.{link_id}[{index}][0]",
+                )
+                end = _require_finite_number(
+                    interval[1],
+                    f"node_controls.{node_id}.green_windows_by_link.{link_id}[{index}][1]",
+                )
+                if start < previous_end or start < 0 or end <= start or end > cycle:
+                    raise ValueError(
+                        f"node_controls.{node_id} green intervals must be sorted, disjoint, and within [0,cycle_seconds]."
+                    )
+                normalized_intervals.append([start, end])
+                previous_end = end
+            windows_by_link[link_id] = normalized_intervals
+        normalized[node_id] = {
+            "mode": "signal",
+            "signal_mode": "explicit",
+            "cycle_seconds": cycle,
+            "offset_seconds": offset,
+            "green_windows_by_link": windows_by_link,
+        }
+    return normalized
+
+
+def _bounded_ratio(value: Any, field_name: str) -> float:
+    number = _require_finite_number(value, field_name)
+    if not 0 <= number <= 1:
+        raise ValueError(f"{field_name} must be within [0,1].")
+    return number
+
+
 def validate_scenario_request(
-    payload: Any, valid_link_ids: Collection[str]
+    payload: Any,
+    valid_link_ids: Collection[str],
+    node_approaches: Mapping[str, Sequence[str]] | None = None,
+    link_boundary_nodes: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """Validate and normalize a simulation request payload against the shared contract."""
+    valid_link_ids = list(valid_link_ids)
     if not isinstance(payload, dict):
         raise ValueError("Request body must be a JSON object.")
 
@@ -120,6 +275,7 @@ def validate_scenario_request(
     demand = payload.get("demand_pcu_per_hour")
     reduction = payload.get("demand_reduction_percent", 0)
     closed_link_id = payload.get("closed_link_id")
+    micro_link_id = payload.get("micro_link_id")
     rainfall_intensity = payload.get("rainfall_intensity_mm_per_hour", 0)
     curve_number = payload.get("curve_number", 90)
     rainfall_profile = payload.get("rainfall_profile", "uniform")
@@ -170,6 +326,22 @@ def validate_scenario_request(
             "closed_link_id must identify a link in the demo network or be null."
         )
 
+    if micro_link_id is not None and (
+        not isinstance(micro_link_id, str)
+        or micro_link_id not in valid_link_ids
+        or list(valid_link_ids).index(micro_link_id) in (0, len(valid_link_ids) - 1)
+    ):
+        raise ValueError(
+            "micro_link_id must identify an interior link in the demo network or be null."
+        )
+
+    normalized_node_controls = _validate_node_controls(
+        payload.get("node_controls"),
+        node_approaches,
+        micro_link_id,
+        link_boundary_nodes,
+    )
+
     if not isinstance(rainfall_profile, str) or rainfall_profile not in VALID_RAINFALL_PROFILES:
         raise ValueError(
             f"rainfall_profile must be one of {', '.join(VALID_RAINFALL_PROFILES)}."
@@ -186,7 +358,12 @@ def validate_scenario_request(
     if not isinstance(enable_pumps, bool):
         raise ValueError("enable_pumps must be a boolean.")
 
+    raw_series = payload.get("rainfall_series")
+    raw_ingest_id = payload.get("rainfall_ingest_id")
+
     normalized_idf: dict[str, float | int] | None = None
+    normalized_series: list[float] | None = None
+    normalized_ingest_id: str | None = None
     if rainfall_profile == "idf_alternating_block":
         normalized_idf = _validate_idf_parameters(raw_idf, duration_int)
     elif raw_idf is not None:
@@ -194,16 +371,57 @@ def validate_scenario_request(
             "idf_parameters can only be provided when rainfall_profile is 'idf_alternating_block'."
         )
 
+    if rainfall_profile == "custom_series":
+        has_series = raw_series is not None
+        has_ingest = raw_ingest_id is not None
+        if has_series == has_ingest:
+            raise ValueError(
+                "custom_series requires exactly one of rainfall_series or rainfall_ingest_id."
+            )
+        if has_series:
+            if not isinstance(raw_series, list) or len(raw_series) != duration_int:
+                raise ValueError(
+                    f"rainfall_series must be a list of {duration_int} per-minute depths."
+                )
+            normalized_series = []
+            for i, value in enumerate(raw_series):
+                depth = _require_finite_number(value, f"rainfall_series[{i}]")
+                if not 0 <= depth <= MAX_RAINFALL_DEPTH_PER_MINUTE_MM:
+                    raise ValueError(
+                        f"rainfall_series[{i}] must be from 0 to "
+                        f"{MAX_RAINFALL_DEPTH_PER_MINUTE_MM} mm/min."
+                    )
+                normalized_series.append(depth)
+        else:
+            if (
+                not isinstance(raw_ingest_id, str)
+                or not re.fullmatch(r"[0-9a-f]{16}", raw_ingest_id)
+            ):
+                raise ValueError(
+                    "rainfall_ingest_id must be a 16-char hex ingest_id from "
+                    "POST /internal/v1/ingest."
+                )
+            normalized_ingest_id = raw_ingest_id
+    elif raw_series is not None or raw_ingest_id is not None:
+        raise ValueError(
+            "rainfall_series/rainfall_ingest_id can only be provided when "
+            "rainfall_profile is 'custom_series'."
+        )
+
     return {
         "seed": seed,
         "duration_minutes": duration_int,
         "demand_pcu_per_hour": demand_num,
         "closed_link_id": closed_link_id,
+        "micro_link_id": micro_link_id,
+        "node_controls": normalized_node_controls,
         "demand_reduction_percent": reduction_num,
         "rainfall_intensity_mm_per_hour": rainfall_num,
         "curve_number": cn_num,
         "rainfall_profile": rainfall_profile,
         "idf_parameters": normalized_idf,
+        "rainfall_series": normalized_series,
+        "rainfall_ingest_id": normalized_ingest_id,
         "couple_flood_to_traffic": couple_flood_to_traffic,
         "edge_depth_mode": edge_depth_mode,
         "enable_pumps": enable_pumps,
@@ -291,6 +509,30 @@ def get_contracts_document(valid_link_ids: Collection[str]) -> dict[str, Any]:
                         "type": ["string", "null"],
                         "enum": [*sorted_links, None],
                         "default": None,
+                    },
+                    "micro_link_id": {
+                        "type": ["string", "null"],
+                        "enum": [*sorted_links[1:-1], None],
+                        "description": "Optional interior CAR-only IDM/MOBIL segment; synthetic parameters, pending calibration.",
+                        "default": None,
+                    },
+                    "node_controls": {
+                        "type": "object",
+                        "default": {},
+                        "description": "Optional junction controls: stop_factor or average/explicit green-time controls; demo network junctions only.",
+                        "additionalProperties": {
+                            "type": "object",
+                            "required": ["mode"],
+                            "properties": {
+                                "mode": {"type": "string", "enum": ["stop", "signal"]},
+                                "stop_factor": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.55},
+                                "signal_mode": {"type": "string", "enum": ["average", "explicit"]},
+                                "green_ratio_by_link": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}},
+                                "cycle_seconds": {"type": "number", "minimum": 1, "maximum": 3600},
+                                "offset_seconds": {"type": "number", "minimum": 0},
+                                "green_windows_by_link": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}}},
+                            },
+                        },
                     },
                     "demand_reduction_percent": {
                         "type": "number",

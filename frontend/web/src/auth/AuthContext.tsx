@@ -6,7 +6,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useDispatch } from "react-redux";
 import {
+  api,
+  SESSION_EXPIRED_EVENT,
   useLoginMutation,
   useLogoutMutation,
   useMeQuery,
@@ -26,6 +29,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
+  const dispatch = useDispatch();
   const session = useMeQuery();
   const [loginRequest] = useLoginMutation();
   const [registerRequest] = useRegisterMutation();
@@ -35,6 +39,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (sessionUser) setUser(sessionUser);
   }, [sessionUser]);
+
+  // A data request returned 401: drop cached data and route back to /login.
+  useEffect(() => {
+    const expire = () => {
+      dispatch(api.util.resetApiState());
+      setUser(null);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, expire);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expire);
+  }, [dispatch]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

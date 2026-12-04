@@ -34,8 +34,12 @@ Sao chép `.env.example` → `.env`. `scripts/dev.mjs` tự `loadEnvFile`.
 
 ```powershell
 npm install
-npm run dev          # 3 tiến trình: Vite + API + simulator
+npm run dev          # 3 tiến trình: Vite + API + simulator (1 terminal)
+npm run dev:backend  # chỉ simulator + API (1 terminal)
+npm run dev:web      # chỉ Vite SPA (terminal khác; proxy /api + /ws → :4000)
 ```
+
+Chế độ tách terminal: chạy `npm run dev:backend` ở terminal 1 (API `127.0.0.1:4000` + simulator loopback), `npm run dev:web` ở terminal 2 (Vite `127.0.0.1:5173`). Yêu cầu giống `npm run dev`: `.env` với `MONGODB_URI`, MongoDB đang chạy.
 
 Kiểm tra nhanh:
 
@@ -44,7 +48,7 @@ curl http://127.0.0.1:4000/api/v1/health
 # mong đợi: {"status":"ok","database":"connected","simulator":"ok","redis":"disabled"|"ok"}
 ```
 
-Đăng ký user đầu tiên qua UI hoặc `POST /api/v1/auth/register` (role `analyst`). Admin: `npm run db:seed-admin` với `ADMIN_*` env.
+Đăng ký user đầu tiên qua UI hoặc `POST /api/v1/auth/register` (role `analyst`). Admin: `npm run db:seed-admin` — script tự load `.env` root (batch-16), chỉ cần `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_NAME` trong `.env` hoặc env thật; password 10–128 ký tự.
 
 Chạy simulator độc lập (legacy prototype web cũ, port 8000):
 
@@ -80,13 +84,14 @@ SPA **đã consume** `/ws`: `frontend/web/src/lib/runEvents.ts` là client same-
 | `simulator:"error"` | Python chưa cài dep / sai token | `pip install -r` nếu có, kiểm `HCOS_SIMULATOR_*` |
 | 403 CSRF | `ALLOWED_ORIGINS` thiếu origin | thêm origin vào `.env` |
 | `/ws` không kết nối qua Vite | thiếu proxy `ws:true` hoặc API chưa chạy | kiểm `vite.config.ts` mục `/ws`; health check `ws://127.0.0.1:4000/ws` |
-| Viewer 3-D hiện fallback xám | thiếu `backend/python/data/hanoi-terraprinter.com.stl` | đặt file STL (không commit vì bản quyền) hoặc chấp nhận fallback |
+| Viewer 3-D trống | thiếu `backend/python/data/viewer_map.json` | file này được commit sẵn; nếu mất, kiểm tra lại repo. STL terrain không còn được viewer dùng (endpoint `/api/v1/assets/hanoi-terrain.stl` vẫn tồn tại nhưng không bắt buộc) |
 | Login fail sau restart | session MongoDB TTL/mất DB | đăng nhập lại; session là MongoDB-backed |
 
 ## 8. Dữ liệu & backup (thủ công)
 
 - MongoDB: `mongodump`/`mongorestore` database trong `MONGODB_URI`. Không có migration tự động — schema Mongoose hiện tại khớp collection `User/AuthSession/Scenario/SimulationRun/AuditEvent`.
 - File dữ liệu mô phỏng: `backend/python/data/*.json` (trong Git). SQLite legacy `hanoi_city_os.sqlite3` chỉ cho standalone prototype — không backup nếu không dùng.
+- **Ingest-lite**: `POST /internal/v1/ingest` (token `X-HCOS-Simulator-Token`) nạp CSV → provenance record JSON trong `backend/python/data/inbox/<ingest_id>.json`. Thư mục `inbox/` là dữ liệu người dùng nạp — **không commit** file chứa dữ liệu thật chưa rõ license; mọi record `status: unverified_local`. `GET /internal/v1/ingests` liệt kê metadata.
 - Không có PITR/backup tự động; đây là prototype local.
 
 ## 9. Deploy production — chưa hỗ trợ

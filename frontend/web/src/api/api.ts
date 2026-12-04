@@ -47,12 +47,54 @@ interface ScenarioDraft {
   inputs: ScenarioInput;
 }
 
+export interface AuditActor {
+  id?: string;
+  _id?: string;
+  name: string;
+  email: string;
+  role: UserRole;
+}
+
+export interface AuditEventEntry {
+  id?: string;
+  _id?: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  actor?: AuditActor | null;
+  actorId?: AuditActor | string | null;
+  createdAt: string;
+}
+
+export const SESSION_EXPIRED_EVENT = "hcos:session-expired";
+
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: "/api/v1",
+  credentials: "include",
+});
+
+/**
+ * A 401 from a data query means the server-side session expired. Emit an
+ * app-level event so AuthContext can clear Redux state and route to /login,
+ * instead of leaving stale screens visible. Login/register themselves (and
+ * the initial /auth/me probe) are expected to return 401 and are ignored.
+ */
+const baseQuery: typeof rawBaseQuery = async (args, api, extraOptions) => {
+  const result = await rawBaseQuery(args, api, extraOptions);
+  if (result.error?.status === 401) {
+    const url = typeof args === "string" ? args : args.url;
+    const isAuthAttempt =
+      url.startsWith("/auth/login") || url.startsWith("/auth/register");
+    if (!isAuthAttempt && url !== "/auth/me") {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
+  }
+  return result;
+};
+
 export const api = createApi({
   reducerPath: "api",
-  baseQuery: fetchBaseQuery({
-    baseUrl: "/api/v1",
-    credentials: "include",
-  }),
+  baseQuery,
   tagTypes: ["Auth", "Scenario", "Run", "Admin"],
   endpoints: (builder) => ({
     health: builder.query<
@@ -170,6 +212,13 @@ export const api = createApi({
       }),
       invalidatesTags: ["Admin"],
     }),
+    adminAudit: builder.query<
+      { events: AuditEventEntry[]; count?: number; limit?: number },
+      number | void
+    >({
+      query: (limit = 50) => `/admin/audit?limit=${limit}`,
+      providesTags: ["Admin"],
+    }),
   }),
 });
 
@@ -194,4 +243,5 @@ export const {
   useBasinQuery,
   useAdminUsersQuery,
   useSetUserRoleMutation,
+  useAdminAuditQuery,
 } = api;

@@ -16,6 +16,7 @@ from auth import AuthService, AuthValidationError, InvalidCredentials, LoginRate
 from contracts import CONTRACT_VERSION, get_contracts_document
 from database import SQLiteDatabase
 from hydrology import BASIN
+import ingest as ingest_mod
 from middleware import AuthenticationMiddleware
 from simulator import (
     CODE_SHA256,
@@ -33,6 +34,7 @@ from store import InMemoryRunStore, compare_stored_runs
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 CITY_MODEL_PATH = ROOT / "data" / "hanoi-terraprinter.com.stl"
+VIEWER_MAP_PATH = ROOT / "data" / "viewer_map.json"
 HOST = "127.0.0.1"
 PORT = 8000
 
@@ -115,6 +117,7 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
             "/internal/v1/network",
             "/internal/v1/basin",
             "/internal/v1/contracts",
+            "/internal/v1/ingests",
         }:
             if not self._internal_access_allowed():
                 self._send_problem(
@@ -136,6 +139,7 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
                     **NETWORK,
                     "dataset_id": DATASET_ID,
                     "dataset_sha256": DATASET_SHA256,
+                    "viewer_map": json.loads(VIEWER_MAP_PATH.read_text(encoding="utf-8")),
                 }
             elif path.endswith("/basin"):
                 result = {
@@ -143,6 +147,8 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
                     "dataset_id": DATASET_ID,
                     "dataset_sha256": DATASET_SHA256,
                 }
+            elif path.endswith("/ingests"):
+                result = {"ingests": ingest_mod.list_ingests(), "count": len(ingest_mod.list_ingests())}
             else:
                 result = get_contracts_document(_LINK_IDS)
             self._send_json(200, result)
@@ -205,6 +211,7 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
                     **NETWORK,
                     "dataset_id": DATASET_ID,
                     "dataset_sha256": DATASET_SHA256,
+                    "viewer_map": json.loads(VIEWER_MAP_PATH.read_text(encoding="utf-8")),
                 },
             )
             return
@@ -278,6 +285,7 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
             "/internal/v1/simulations/validate",
             "/internal/v1/simulations/run",
             "/internal/v1/analysis",
+            "/internal/v1/ingest",
         }:
             self._handle_internal_simulation(path)
             return
@@ -472,7 +480,16 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
         if not body_valid:
             return
         try:
-            if path == "/internal/v1/analysis":
+            if path == "/internal/v1/ingest":
+                record = ingest_mod.ingest_csv(
+                    kind=payload.get("kind"),
+                    filename=payload.get("filename"),
+                    content=payload.get("content"),
+                    note=payload.get("note"),
+                )
+                ingest_mod.save_ingest(record)
+                result = {"ingest": record, "stored": True}
+            elif path == "/internal/v1/analysis":
                 result = run_analysis(payload)
             elif path.endswith("/validate"):
                 result = validate_request(payload)

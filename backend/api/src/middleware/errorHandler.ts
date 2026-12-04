@@ -8,7 +8,7 @@ export const notFound: RequestHandler = (_req, _res, next) => {
 
 export const errorHandler: ErrorRequestHandler = (
   error: unknown,
-  _req,
+  req,
   res,
   next,
 ) => {
@@ -16,6 +16,9 @@ export const errorHandler: ErrorRequestHandler = (
     next(error);
     return;
   }
+
+  const requestId =
+    typeof res.locals.requestId === "string" ? res.locals.requestId : undefined;
 
   let status = 500;
   let code = "INTERNAL";
@@ -60,8 +63,15 @@ export const errorHandler: ErrorRequestHandler = (
     detail = "Request body exceeds the 64 KiB limit.";
   } else {
     console.error(
-      "[api-error] Unexpected request failure",
-      error instanceof Error ? error.stack : "Unknown error",
+      JSON.stringify({
+        level: "error",
+        msg: "api_error",
+        requestId,
+        method: req.method,
+        path: req.originalUrl.split("?")[0],
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      }),
     );
   }
 
@@ -74,5 +84,6 @@ export const errorHandler: ErrorRequestHandler = (
       status,
       detail,
       code,
+      ...(requestId ? { requestId } : {}),
     });
 };

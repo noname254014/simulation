@@ -15,11 +15,15 @@ import type { SimulatorClient } from "../src/services/simulatorClient.js";
 const databaseName = `hcos_test_${Date.now()}_${randomBytes(4).toString("hex")}`;
 const origin = "http://127.0.0.1:5173";
 
+// Keep test output focused; request logging is covered by the middleware suite.
+process.env.HCOS_HTTP_LOG = "0";
+
 const sampleInput: ScenarioInput = {
   seed: 2026,
   duration_minutes: 5,
   demand_pcu_per_hour: 1200,
   closed_link_id: null,
+  micro_link_id: null,
   demand_reduction_percent: 10,
   rainfall_intensity_mm_per_hour: 60,
   curve_number: 90,

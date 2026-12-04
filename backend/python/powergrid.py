@@ -434,3 +434,244 @@ def dc_opf_lp(
         "method": "scipy.optimize.linprog (HiGHS); linear costs + PTDF line limits",
         "note": "DC-OPF LP approximation; quadratic costs must be linearized by caller. U.",
     }
+
+
+# ---------------------------------------------------------------------------
+# Li-ion battery equivalent-circuit-lite model (spec 9, batch extension).
+# OCV-SOC lookup + ohmic internal resistance + C-rate limit + voltage cutoffs.
+# Parameters are synthetic/U pending a real cell datasheet.
+# ---------------------------------------------------------------------------
+
+# (soc_fraction, ocv_v) lookup for an NMC-like cylindrical cell. Synthetic.
+LION_OCV_SOC: tuple[tuple[float, float], ...] = (
+    (0.00, 3.00),
+    (0.05, 3.40),
+    (0.10, 3.52),
+    (0.20, 3.63),
+    (0.40, 3.72),
+    (0.60, 3.78),
+    (0.80, 3.88),
+    (0.90, 3.98),
+    (0.95, 4.10),
+    (1.00, 4.20),
+)
+
+
+def liion_ocv_v(soc_frac: float) -> float:
+    """Open-circuit voltage via piecewise-linear interpolation on LION_OCV_SOC.
+
+    soc_frac is clamped to [0, 1]. Returns volts.
+    """
+    soc = min(1.0, max(0.0, float(soc_frac)))
+    table = LION_OCV_SOC
+    if soc <= table[0][0]:
+        return table[0][1]
+    if soc >= table[-1][0]:
+        return table[-1][1]
+    for (s0, v0), (s1, v1) in zip(table, table[1:]):
+        if s0 <= soc <= s1:
+            if s1 == s0:
+                return v0
+            return v0 + (v1 - v0) * (soc - s0) / (s1 - s0)
+    return table[-1][1]
+
+
+def liion_battery_simulate(
+    current_profile_a: list[float],
+    capacity_ah: float,
+    r0_ohm: float = 0.05,
+    v_min_v: float = 2.5,
+    v_max_v: float = 4.25,
+    c_rate_max: float = 1.0,
+    soc0: float = 1.0,
+    dt_h: float = 1.0 / 60.0,
+    eta_coulombic: float = 0.999,
+) -> dict[str, Any]:
+    """Step simulation of a Li-ion cell under a signed current profile.
+
+    current_profile_a: positive = discharge (cell delivers), negative = charge.
+    Each entry is the average current over one step of dt_h hours.
+
+    Model (per step):
+      I_eff   = clip(I, -c_rate_max*Q, +c_rate_max*Q)
+      OCV     = liion_ocv_v(soc)                     [V]
+      V_t     = OCV - I_eff*R0   (discharge)  or  OCV - I_eff*R0 (charge, I<0)
+      E_step  = V_t * |I_eff| * dt_h                 [Wh]
+      soc    -= sign * |I_eff| * dt_h / Q  (discharge down, charge up*eta)
+
+    Charge coulombic efficiency eta_coulombic < 1 means less SOC gained per Ah.
+    Simulation stops early (cutoff) if terminal voltage leaves [v_min, v_max]
+    or soc leaves [0, 1]; remaining profile entries are marked 'cutoff'.
+
+    All parameters synthetic/U.
+    """
+    if capacity_ah <= 0:
+        raise ValueError("capacity_ah must be positive.")
+    if r0_ohm < 0:
+        raise ValueError("r0_ohm must be non-negative.")
+    if not (0 < eta_coulombic <= 1):
+        raise ValueError("eta_coulombic must be in (0, 1].")
+    if dt_h <= 0:
+        raise ValueError("dt_h must be positive.")
+    if not current_profile_a:
+        raise ValueError("current_profile_a must be non-empty.")
+
+    q_ah = float(capacity_ah)
+    i_limit = c_rate_max * q_ah
+    soc = min(1.0, max(0.0, float(soc0)))
+    steps = []
+    cutoff_at = None
+    cutoff_reason = None
+    total_discharge_wh = 0.0
+    total_charge_wh = 0.0
+
+    for t, raw_i in enumerate(current_profile_a):
+        if cutoff_at is not None:
+            steps.append({"t": t, "status": "cutoff", "current_a": 0.0})
+            continue
+        i_eff = min(i_limit, max(-i_limit, float(raw_i)))
+        ocv = liion_ocv_v(soc)
+        v_t = ocv - i_eff * r0_ohm
+        in_bounds = v_min_v <= v_t <= v_max_v
+        empty = i_eff > 0 and soc <= 0.0
+        full = i_eff < 0 and soc >= 1.0
+        if not in_bounds or empty or full:
+            cutoff_at = t
+            cutoff_reason = (
+                "voltage" if not in_bounds else ("empty" if empty else "full")
+            )
+            steps.append(
+                {
+                    "t": t,
+                    "status": "cutoff",
+                    "current_a": 0.0,
+                    "v_terminal": v_t,
+                    "soc": soc,
+                    "reason": cutoff_reason,
+                }
+            )
+            continue
+        energy_wh = v_t * abs(i_eff) * dt_h
+        if i_eff > 0:
+            dsoc = -i_eff * dt_h / q_ah
+            total_discharge_wh += energy_wh
+        elif i_eff < 0:
+            dsoc = -i_eff * dt_h * eta_coulombic / q_ah
+            total_charge_wh += energy_wh
+        else:
+            dsoc = 0.0
+        soc = min(1.0, max(0.0, soc + dsoc))
+        steps.append(
+            {
+                "t": t,
+                "status": "ok",
+                "current_a": i_eff,
+                "v_ocv": ocv,
+                "v_terminal": v_t,
+                "energy_wh": energy_wh,
+                "soc": soc,
+            }
+        )
+
+    return {
+        "steps": steps,
+        "final_soc": soc,
+        "cutoff_at": cutoff_at,
+        "cutoff_reason": cutoff_reason,
+        "discharge_energy_wh": total_discharge_wh,
+        "charge_energy_wh": total_charge_wh,
+        "roundtrip_efficiency": (
+            total_discharge_wh / total_charge_wh if total_charge_wh > 0 else None
+        ),
+        "note": (
+            "OCV lookup + R0 + C-rate + voltage cutoffs; no thermal, "
+            "SEI aging, or Peukert effects. Synthetic/U parameters."
+        ),
+    }
+
+
+def liion_thevenin_simulate(
+    current_profile_a: list[float],
+    q_n_ah: float,
+    r0_ohm: float,
+    r1_ohm: float,
+    c1_f: float,
+    dt_s: float,
+    soc0: float = 0.9,
+    soc_min: float = 0.1,
+    soc_max: float = 0.95,
+    eta_charge: float = 0.95,
+    peukert_k: float | None = None,
+    peukert_h_hours: float | None = None,
+    power_max_w: float | None = None,
+) -> dict[str, Any]:
+    """Thevenin 1-RC Li-ion model (spec 9.6), exact discretization.
+
+        SoC_{k+1} = SoC_k - eta * I_k * dt / (3600 * Q_n)     [I>0 discharge]
+        V1_{k+1}  = V1_k * exp(-dt/tau) + I_k*R1*(1-exp(-dt/tau)), tau=R1*C1
+        V_term    = OCV(SoC) - I*R0 - V1
+
+    I_k in amperes, dt in seconds, Q_n in Ah. eta=1 discharge, eta_charge<1
+    charge. Optional Peukert derating C_eff/C_n=(I/I_ref)^(1-k),
+    I_ref=Q_n/H (H = peukert_h_hours). Optional power_max_w clips |I|.
+    SoC clamped to [soc_min, soc_max] (violation flagged, not hidden).
+
+    Verified against spec example (C): R0=0.010, R1=0.015, C1=2000 ->
+    tau=30 s; I=10 A gives V1(t)=0.15*(1-exp(-t/30)): 10 s -> 0.04252 V,
+    30 s -> 0.09482 V, 60 s -> 0.12970 V, 300 s -> 0.14999 V.
+    """
+    if q_n_ah <= 0 or r0_ohm < 0 or r1_ohm <= 0 or c1_f <= 0 or dt_s <= 0:
+        raise ValueError("bad electrical parameters.")
+    if not (0.0 <= soc_min < soc_max <= 1.0):
+        raise ValueError("bad SoC bounds.")
+    if not current_profile_a:
+        raise ValueError("current_profile_a must be non-empty.")
+
+    tau = r1_ohm * c1_f
+    decay = math.exp(-dt_s / tau)
+    soc = min(soc_max, max(soc_min, float(soc0)))
+    v1 = 0.0
+    steps = []
+    soc_clipped_events = 0
+
+    for t, raw_i in enumerate(current_profile_a):
+        i = float(raw_i)
+        if power_max_w is not None and power_max_w > 0:
+            # crude V~OCV estimate for current limiting (U)
+            v_est = liion_ocv_v(soc)
+            i_max = power_max_w / max(v_est, 1e-6)
+            i = min(i_max, max(-i_max, i))
+        # Peukert effective capacity for this step's current
+        q_eff = q_n_ah
+        if peukert_k is not None and peukert_h_hours and peukert_h_hours > 0:
+            i_ref = q_n_ah / peukert_h_hours
+            if abs(i) > 1e-12:
+                q_eff = q_n_ah * (abs(i) / i_ref) ** (1.0 - peukert_k)
+        eta = 1.0 if i >= 0 else eta_charge
+        soc_next = soc - eta * i * dt_s / (3600.0 * q_eff)
+        clipped = soc_next < soc_min or soc_next > soc_max
+        if clipped:
+            soc_clipped_events += 1
+            soc_next = min(soc_max, max(soc_min, soc_next))
+        ocv = liion_ocv_v(soc_next)
+        v1 = v1 * decay + i * r1_ohm * (1.0 - decay)
+        v_term = ocv - i * r0_ohm - v1
+        steps.append({
+            "t": t,
+            "current_a": i,
+            "soc": soc_next,
+            "v1_v": v1,
+            "v_ocv": ocv,
+            "v_terminal": v_term,
+            "soc_clipped": clipped,
+        })
+        soc = soc_next
+
+    return {
+        "steps": steps,
+        "final_soc": soc,
+        "tau_s": tau,
+        "soc_clipped_events": soc_clipped_events,
+        "note": ("Thevenin 1-RC exact discretization (spec 9.6); U: OCV table, "
+                 "Peukert/power limits optional; no thermal/aging model."),
+    }

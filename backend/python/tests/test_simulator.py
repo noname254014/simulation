@@ -56,6 +56,18 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(first["baseline"], second["baseline"])
         self.assertEqual(first["baseline"]["manifest"]["dataset_sha256"], DATASET_SHA256)
 
+    def test_invariant_gate_runs_on_every_scenario(self):
+        result = run_scenario(scenario())
+        gate = result.get("invariant_gate")
+        self.assertIsNotNone(gate)
+        self.assertTrue(gate["ok"])
+        self.assertIn("vehicle_conservation", gate["checks"])
+        self.assertIn("flood_series_consistency", gate["checks"])
+        # gate must not perturb deterministic output hash
+        again = run_scenario(scenario())
+        self.assertEqual(result["baseline"]["output_sha256"],
+                         again["baseline"]["output_sha256"])
+
     def test_seed_is_part_of_the_reproducible_run(self):
         first = run_scenario(scenario(seed=2026))["baseline"]
         second = run_scenario(scenario(seed=2027))["baseline"]

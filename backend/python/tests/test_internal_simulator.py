@@ -120,6 +120,40 @@ class InternalSimulatorEndpointTests(unittest.TestCase):
         self.assertEqual(status, 422)
         self.assertEqual(problem["code"], "INVALID_REQUEST")
 
+    def test_internal_ingest_endpoint(self) -> None:
+        import ingest as ingest_mod
+
+        payload = {
+            "kind": "precipitation_series",
+            "filename": "probe-rain.csv",
+            "content": "minute,depth_mm\n0,0.5\n1,1.0\n",
+            "note": "endpoint test",
+        }
+        status, denied = self.post("/internal/v1/ingest", payload, None)
+        self.assertEqual(status, 403)
+        self.assertEqual(denied["code"], "INTERNAL_AUTH_REQUIRED")
+
+        inbox = Path(self.temp_dir.name) / "inbox"
+        with patch.object(ingest_mod, "INBOX_DIR", inbox):
+            status, result = self.post("/internal/v1/ingest", payload, self.token)
+            self.assertEqual(status, 200)
+            self.assertTrue(result["stored"])
+            self.assertEqual(result["ingest"]["kind"], "precipitation_series")
+            self.assertTrue((inbox / f"{result['ingest']['ingest_id']}.json").exists())
+
+            status, listing = self.get("/internal/v1/ingests", self.token)
+            self.assertEqual(status, 200)
+            self.assertEqual(listing["count"], 1)
+            self.assertEqual(listing["ingests"][0]["filename"], "probe-rain.csv")
+
+            status, problem = self.post(
+                "/internal/v1/ingest",
+                {**payload, "kind": "bogus"},
+                self.token,
+            )
+            self.assertEqual(status, 422)
+            self.assertEqual(problem["code"], "INVALID_REQUEST")
+
     def test_internal_run_includes_top_level_run_identifier(self) -> None:
         status, result = self.post(
             "/internal/v1/simulations/run",
