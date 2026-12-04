@@ -103,6 +103,8 @@ def run_two_rate_scenario(
     *,
     couple_flood: bool = True,
     rainfall_profile: str | None = None,
+    traffic_to_hydrology: bool = False,
+    runoff_per_vehicle_mm: float = 0.0,
 ) -> dict[str, Any]:
     """Interleaved multirate run: flood-lite (1/min) drives CTM (5 s).
 
@@ -151,21 +153,42 @@ def run_two_rate_scenario(
     max_cfl = 0.0
     min_cell_count = 0.0
 
+    # basin total area for traffic->runoff conversion (U coefficient)
+    basin_area_m2 = sum(float(c.area_m2) for c in hydrology._CELLS)
+
     for minute in range(duration):
         # slow step: flood-lite for this minute (60 s = 12 substeps of 5 s
         # inside hydrology? run_flood_lite uses its own time_step; call with
         # duration_minutes=1 chunks)
-        chunk = hydrology.run_flood_lite(
-            scenario["rainfall_intensity_mm_per_hour"],
-            1,
-            curve_number=scenario["curve_number"],
-            rainfall_depths_mm_per_step=(
+        extra_depths = None
+        if depths is not None or traffic_to_hydrology:
+            # build explicit per-step depths for this minute so we can inject
+            # traffic-driven extra runoff on top of the rainfall profile
+            base = (
                 depths[
                     minute * flood_steps_per_minute : (minute + 1) * flood_steps_per_minute
                 ]
                 if depths is not None
                 else None
-            ),
+            )
+            if base is None:
+                # uniform intensity for this chunk's steps
+                base = [
+                    scenario["rainfall_intensity_mm_per_hour"]
+                    * float(hydrology.DEFAULT_TIME_STEP_SECONDS) / 3600
+                ] * flood_steps_per_minute
+            veh_prev = snapshots[-1]["vehicles_in_network"] if snapshots else 0.0
+            extra_mm = (
+                veh_prev * runoff_per_vehicle_mm / max(basin_area_m2, 1e-9) * 1000.0
+                if traffic_to_hydrology
+                else 0.0
+            )
+            extra_depths = [max(0.0, d + extra_mm) for d in base]
+        chunk = hydrology.run_flood_lite(
+            scenario["rainfall_intensity_mm_per_hour"],
+            1,
+            curve_number=scenario["curve_number"],
+            rainfall_depths_mm_per_step=extra_depths,
             enable_pumps=scenario["enable_pumps"],
             initial_state=flood_state,
         )
@@ -303,10 +326,14 @@ def run_two_rate_scenario(
             "slow_step_minutes": 1,
             "steps_per_minute": STEPS_PER_MINUTE,
             "couple_flood": couple_flood,
+            "traffic_to_hydrology": traffic_to_hydrology,
+            "runoff_per_vehicle_mm": runoff_per_vehicle_mm if traffic_to_hydrology else 0.0,
             "note": (
                 "Flood-lite advances 1 min then CTM runs 12 warm-started "
-                "5 s steps with that minute's impact factors. One-way "
-                "flood->traffic; no traffic->hydrology feedback. U."
+                "5 s steps with that minute's impact factors. Optional "
+                "reverse coupling: previous-minute vehicles_in_network adds "
+                "runoff_per_vehicle_mm extra depth (U coefficient, not "
+                "physically calibrated)."
             ),
         },
     }

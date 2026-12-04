@@ -708,8 +708,12 @@ def _analysis_shield(scenario: dict[str, Any], run: dict[str, Any], params: dict
 
 
 def _analysis_multirate_coupled(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    mp = params.get("multirate_coupled", {}) if isinstance(params.get("multirate_coupled"), dict) else {}
     out = multirate_coupling.run_two_rate_scenario(
-        scenario, couple_flood=True
+        scenario,
+        couple_flood=bool(mp.get("couple_flood", True)),
+        traffic_to_hydrology=bool(mp.get("traffic_to_hydrology", False)),
+        runoff_per_vehicle_mm=float(mp.get("runoff_per_vehicle_mm", 0.5)),
     )
     # trim snapshots to bound payload
     snaps = out["baseline"]["series"]
@@ -796,6 +800,15 @@ def _analysis_flood_assimilation(scenario: dict[str, Any], run: dict[str, Any], 
     R = [[obs_noise ** 2 if i == j else 0.0 for j in range(cells_n)] for i in range(cells_n)]
     Q = [[1.0 if i == j else 0.0 for j in range(cells_n)] for i in range(cells_n)]
 
+    open_loop_err = []
+    assim_err = []
+    corrected_err = []
+    correct_solver = bool(ap.get("correct_solver", False))
+    corr_state = None
+    H = [[1.0 if i == j else 0.0 for j in range(cells_n)] for i in range(cells_n)]
+    R = [[obs_noise ** 2 if i == j else 0.0 for j in range(cells_n)] for i in range(cells_n)]
+    Q = [[1.0 if i == j else 0.0 for j in range(cells_n)] for i in range(cells_n)]
+
     ol_state = None
     ol_volumes = None
     for m in range(minutes):
@@ -806,10 +819,7 @@ def _analysis_flood_assimilation(scenario: dict[str, Any], run: dict[str, Any], 
         ensemble = assimilation.enkf_update(forecast, obs_vols, H, R, rng)
         mean_vols = [sum(e[i] for e in ensemble) / n_ens for i in range(cells_n)]
         # open-loop comparison: run flood without assimilation
-        if ol_state is None:
-            ol_chunk = hydro_mod.run_flood_lite(rain, 1, curve_number=cn, enable_pumps=pumps)
-        else:
-            ol_chunk = hydro_mod.run_flood_lite(rain, 1, curve_number=cn, enable_pumps=pumps, initial_state=ol_state)
+        ol_chunk = hydro_mod.run_flood_lite(rain, 1, curve_number=cn, enable_pumps=pumps, initial_state=ol_state)
         ol_state = ol_chunk["final_state"]
         ol_volumes = ol_state["volumes"]
         open_loop_err.append(
@@ -818,19 +828,40 @@ def _analysis_flood_assimilation(scenario: dict[str, Any], run: dict[str, Any], 
         assim_err.append(
             math.sqrt(sum((mean_vols[i] - truth_vols[m][i]) ** 2 for i in range(cells_n)))
         )
+        if correct_solver:
+            # feedback: corrected solver continues from posterior-mean volumes
+            corr_chunk = hydro_mod.run_flood_lite(
+                rain, 1, curve_number=cn, enable_pumps=pumps,
+                initial_state=(
+                    {"volumes": [max(0.0, v) for v in mean_vols],
+                     "cumulative_rain": list(corr_state["cumulative_rain"]) if corr_state else [0.0] * cells_n,
+                     "pump_states": list(corr_state["pump_states"]) if corr_state else None}
+                    if corr_state is not None
+                    else {"volumes": [max(0.0, v) for v in mean_vols],
+                          "cumulative_rain": [0.0] * cells_n,
+                          "pump_states": None}
+                ),
+            )
+            corr_state = corr_chunk["final_state"]
+            corrected_err.append(
+                math.sqrt(sum((corr_state["volumes"][i] - truth_vols[m][i]) ** 2 for i in range(cells_n)))
+            )
     return {
         "minutes": minutes,
         "n_ensemble": n_ens,
         "obs_noise_m": obs_noise,
         "open_loop_rmse_series": open_loop_err,
         "assimilated_rmse_series": assim_err,
+        "corrected_rmse_series": corrected_err if correct_solver else None,
+        "correct_solver": correct_solver,
         "final_open_loop_rmse": open_loop_err[-1] if open_loop_err else None,
         "final_assimilated_rmse": assim_err[-1] if assim_err else None,
+        "final_corrected_rmse": corrected_err[-1] if corrected_err else None,
         "note": (
             "EnKF on 3 flood-cell volumes with identity forecast + process "
-            "noise; obs = truth depths + noise. Assimilation improves estimate "
-            "of the STATE but does not feed back into the flood solver yet "
-            "(volumes corrected diagnostically). U."
+            "noise; obs = truth depths + noise. With correct_solver=true the "
+            "posterior-mean volumes are fed back as the next chunk's "
+            "initial_state (real state correction, not just diagnostic). U."
         ),
     }
 
