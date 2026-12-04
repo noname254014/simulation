@@ -20,10 +20,11 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   useEffect(() => {
     if (artRef.current) staggerEntrance(artRef.current, 90);
     if (formRef.current) staggerEntrance(formRef.current, 70);
-    orbRefs.current.forEach((orb, index) => {
-      floatLoop(orb, 20 + index * 10, 5000 + index * 1400);
-      pulseLoop(orb, 3200 + index * 800);
-    });
+    const anims = orbRefs.current.flatMap((orb, index) =>
+      [floatLoop(orb, 20 + index * 10, 5000 + index * 1400), pulseLoop(orb, 3200 + index * 800)]
+        .filter((a): a is NonNullable<typeof a> => Boolean(a)),
+    );
+    return () => anims.forEach((a) => a.cancel());
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {

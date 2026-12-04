@@ -5,7 +5,14 @@ import { useAuth } from "../auth/AuthContext";
 import { api, useHealthQuery } from "../api/api";
 import { errorMessage } from "../lib/errors";
 import { subscribeRunEvents } from "../lib/runEvents";
-import { staggerEntrance } from "../lib/animate";
+import {
+  headingReveal,
+  navSettle,
+  pageTimeline,
+  pulseLoop,
+  revealOnScroll,
+  scrollProgress,
+} from "../lib/animate";
 import { LoadingScreen, Notice } from "./Ui";
 
 const navigation = [
@@ -25,11 +32,39 @@ export function AppShell() {
   const health = useHealthQuery();
   const location = useLocation();
   const pageRef = useRef<HTMLElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const stateDotRef = useRef<HTMLSpanElement>(null);
   const dispatch = useDispatch();
 
+  // Choreographed route entrance: heading word-reveal, panel timeline,
+  // then scroll reveals for below-fold panels.
   useEffect(() => {
-    if (pageRef.current) staggerEntrance(pageRef.current);
+    const el = pageRef.current;
+    if (el) {
+      pageTimeline(el);
+      headingReveal(el);
+      const t = window.setTimeout(() => revealOnScroll(el), 650);
+      return () => window.clearTimeout(t);
+    }
   }, [location.pathname]);
+
+  // Spring-settle the sidebar link that just became active.
+  useEffect(() => {
+    const active = sidebarRef.current?.querySelector<HTMLElement>(".nav-link.active");
+    if (active) navSettle(active);
+  }, [location.pathname]);
+
+  // Gentle breathe on the health status dot while services are online.
+  useEffect(() => {
+    const anim = pulseLoop(stateDotRef.current, 2600);
+    return () => {
+      anim?.cancel();
+    };
+  }, [health.isSuccess]);
+
+  // Thin accent progress bar under the topbar.
+  useEffect(() => scrollProgress(progressRef.current), []);
 
   // Live updates: WebSocket run events invalidate the "Run" RTK Query tag
   // so run lists/details refresh without manual reload.
@@ -56,7 +91,7 @@ export function AppShell() {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
+      <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`} ref={sidebarRef}>
         <div className="brand">
           <div className="brand-mark">H</div>
           <div>
@@ -91,7 +126,7 @@ export function AppShell() {
         </nav>
         <div className="sidebar-bottom">
           <div className={`service-state ${health.isSuccess ? "online" : "offline"}`}>
-            <span className="state-dot" />
+            <span className="state-dot" ref={stateDotRef} />
             <div>
               <strong>{health.isSuccess ? "Hệ thống sẵn sàng" : "Đang kết nối dịch vụ"}</strong>
               <small>
@@ -139,6 +174,7 @@ export function AppShell() {
             </button>
           </div>
         </header>
+        <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
         <main className="page-content" ref={pageRef}>
           {logoutError && <Notice tone="error">{logoutError}</Notice>}
           <Outlet />

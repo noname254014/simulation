@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { countUp, popIn } from "../lib/animate";
+import { countUp, drawLine, springIn } from "../lib/animate";
 
 function parseViNumber(text: string): number | null {
   const cleaned = text.trim().replace(/\s/g, "");
@@ -52,7 +52,7 @@ export function MetricCard({
   const numRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    popIn(cardRef.current);
+    springIn(cardRef.current, 60);
     const target = parseViNumber(value);
     if (target !== null && numRef.current) {
       countUp(numRef.current, target);
@@ -148,6 +148,12 @@ export function LineChart<T extends { minute: number }>({
   color?: string;
   label: string;
 }) {
+  const lineRef = useRef<SVGPolylineElement>(null);
+
+  useEffect(() => {
+    if (points.length > 0) drawLine(lineRef.current, 800);
+  }, [points]);
+
   if (points.length === 0) {
     return <EmptyState title="Chưa có chuỗi thời gian" detail="Kết quả mô phỏng chưa trả dữ liệu biểu đồ." />;
   }
@@ -176,7 +182,7 @@ export function LineChart<T extends { minute: number }>({
       <svg className="line-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
         <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} className="chart-axis" />
         <line x1={padding} y1={padding} x2={padding} y2={height - padding} className="chart-axis" />
-        <polyline points={line} fill="none" stroke={color} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+        <polyline ref={lineRef} points={line} fill="none" stroke={color} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
       </svg>
       <div className="chart-range">
         <span>Phút {points[0]?.minute ?? 0}</span>
