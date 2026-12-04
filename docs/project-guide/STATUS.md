@@ -18,7 +18,7 @@
 - **Không tuyên bố hoàn tất P0–P13, City OS MVP, production hardening, hoặc xác minh dữ liệu thật.** Mọi đầu vào/ tham số không kiểm chứng giữ nhãn U.
 - Chưa có: TLS/reverse proxy, deploy production, migration/backup tự động, email verification/password reset, sector-pack modules đầy đủ (mới có khung SPF-lite), shield synthesis liên tục, SI chứng minh toàn cục.
 - Viewer 3-D là minh họa trên terrain trang trí, chưa georeference; file STL không nằm trong Git (bản quyền).
-- SPA chưa consume WebSocket `/ws` (endpoint sẵn sàng).
+- SPA đã consume WebSocket `/ws` (`lib/runEvents.ts` + `AppShell`): invalidate tag `Run` khi có `simulation.run.*` event; tự reconnect backoff.
 - Phiên bản Python/SQLite cũ vẫn chạy độc lập qua `python backend/python/server.py`.
 
 ## Bằng chứng kiểm tra
