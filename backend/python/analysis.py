@@ -24,6 +24,7 @@ import demand as demand_mod
 import flood2d
 import games
 import invariants
+import metro as metro_mod
 import metrics as metrics_mod
 import mms
 import montecarlo
@@ -46,6 +47,7 @@ VALID_MODULES = (
     "mms",
     "stackelberg",
     "sir",
+    "coupled_demand",
 )
 
 MAX_MODULES = len(VALID_MODULES)
@@ -440,6 +442,75 @@ def _analysis_mms(params: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _analysis_coupled_demand(
+    scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    """Metro disruption -> road demand shift -> rerun scenario (§6.5 coupling).
+
+    Computes added road vehicles from logit mode shares, converts to PCU/h
+    using a PCE factor, adds to scenario demand, and reruns the full
+    scenario. Returns both runs' metrics for comparison.
+    """
+    cp = params.get("coupled_demand", {}) if isinstance(params.get("coupled_demand"), dict) else {}
+    pax = float(cp.get("pax_demand_per_hour", 5000.0))
+    base_costs = cp.get(
+        "base_costs",
+        {"metro": 30.0, "motorcycle": 28.0, "car": 40.0},
+    )
+    dis_costs = cp.get(
+        "disrupted_costs",
+        {"metro": 55.0, "motorcycle": 28.0, "car": 40.0},
+    )
+    theta = float(cp.get("theta", 0.1))
+    occupancy = cp.get("occupancy", {"motorcycle": 1.3, "car": 1.5})
+    pce = float(cp.get("pce_per_vehicle", 1.0))
+    road_modes = ("motorcycle", "car")
+
+    base = metro_mod.logit_mode_shares(base_costs, theta)["shares"]
+    dis = metro_mod.logit_mode_shares(dis_costs, theta)["shares"]
+    shift = metro_mod.metro_to_road_shift(pax, base, dis, occupancy, road_modes)
+    added_pcu = shift["total_added_vehicles"] * pce
+
+    scenario2 = copy.deepcopy(scenario)
+    scenario2["demand_pcu_per_hour"] = float(scenario["demand_pcu_per_hour"]) + added_pcu
+    # clamp to contract max by validating; if exceeds, scale note
+    try:
+        scenario2 = validate_request(scenario2)
+    except ValueError:
+        return {
+            "skipped": "added demand exceeds DEMAND_MAX_PCU_PER_HOUR; reduce pax_demand",
+            "added_pcu_per_hour": added_pcu,
+            "mode_shares": {"base": base, "disrupted": dis},
+        }
+    run2 = run_scenario(scenario2)
+    m1 = run["baseline"]["metrics"]
+    m2 = run2["baseline"]["metrics"]
+    return {
+        "pax_demand_per_hour": pax,
+        "mode_shares": {"base": base, "disrupted": dis},
+        "metro_to_road": shift,
+        "pce_per_vehicle": pce,
+        "added_demand_pcu_per_hour": added_pcu,
+        "baseline_metrics": {
+            "delay_pcu_hours": m1["delay_pcu_hours"],
+            "average_speed_kmh": m1["average_speed_kmh"],
+            "requested_pcu": m1["requested_pcu"],
+        },
+        "coupled_metrics": {
+            "delay_pcu_hours": m2["delay_pcu_hours"],
+            "average_speed_kmh": m2["average_speed_kmh"],
+            "requested_pcu": m2["requested_pcu"],
+        },
+        "delta_delay_pcu_hours": m2["delay_pcu_hours"] - m1["delay_pcu_hours"],
+        "delta_average_speed_kmh": m2["average_speed_kmh"] - m1["average_speed_kmh"],
+        "run2_id": run2["baseline"]["run_id"],
+        "note": (
+            "Metro->road logit shift adds PCU/h to the scenario demand and "
+            "reruns the full CTM+flood pipeline (coupling C8 analogue, U)."
+        ),
+    }
+
+
 _MODULE_FUNCS = {
     "invariants": lambda scenario, run, params: _analysis_invariants(run),
     "demand": lambda scenario, run, params: _analysis_demand(params),
@@ -453,6 +524,7 @@ _MODULE_FUNCS = {
     "mms": lambda scenario, run, params: _analysis_mms(params),
     "stackelberg": lambda scenario, run, params: _analysis_stackelberg(scenario, params),
     "sir": lambda scenario, run, params: _analysis_sir(params),
+    "coupled_demand": lambda scenario, run, params: _analysis_coupled_demand(scenario, run, params),
 }
 
 

@@ -56,12 +56,18 @@ Khi `REDIS_URL` được cấu hình, các sự kiện được publish qua chan
 ```json
 {
   "inputs": { "...các trường ScenarioRequest như /scenarios..." },
-  "modules": ["invariants", "demand", "assignment", "signals", "flood2d", "resilience", "monte_carlo", "metrics", "nsga2", "mms", "stackelberg", "sir"],
+  "modules": ["invariants", "demand", "assignment", "signals", "flood2d", "resilience", "monte_carlo", "metrics", "nsga2", "mms", "stackelberg", "sir", "coupled_demand"],
   "params": { "monte_carlo": {"n_runs": 4}, "metrics": {"observed": [...], "simulated": [...]} }
 }
 ```
 
 Engine Python expose cùng chức năng ở `POST /internal/v1/analysis` (token `X-HCOS-Simulator-Token`). Kết quả **không lưu** vào MongoDB — chỉ trả về trực tiếp: `{ run_id, scenario, modules_run, module_errors, baseline_metrics, analyses, validity }`. Mỗi module lỗi được ghi trong `module_errors` mà không làm hỏng các module khác. Tất cả đầu ra mang nhãn synthetic/unverified. Engine Python standalone cũng phục vụ `POST /api/v1/analysis` (yêu cầu đăng nhập). SPA có trang **Phân tích** (`/analysis`) gọi endpoint này.
+
+Module `coupled_demand` (§6.5, rút gọn): tính logit mode-shift metro→đường từ `params.coupled_demand` (`pax_demand_per_hour`, `base_costs`, `disrupted_costs`, `theta`, `occupancy`, `pce_per_vehicle`), cộng PCU/h vào `demand_pcu_per_hour` rồi **chạy lại toàn bộ `run_scenario`** — trả `baseline_metrics`, `coupled_metrics` và delta. Đây là module đầu tiên nối metro vào pipeline run thật.
+
+## Asset tĩnh
+
+`GET /api/v1/assets/hanoi-terrain.stl` phục vụ file địa hình STL (stream qua `sendFile`, cache 1 giờ). File không commit vào Git vì quyền phân phối chưa xác nhận — chỉ có trên máy deploy. Nếu thiếu, trả 404 và SPA viewer 3D tự fallback sang khối hình học dự phòng.
 
 ## MongoDB collections và quan hệ
 

@@ -1,4 +1,6 @@
 import { Router } from "express";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import mongoose from "mongoose";
 import { HttpError } from "../lib/errors.js";
 import { notFound } from "../middleware/errorHandler.js";
@@ -26,6 +28,18 @@ export function createApiRouter(engine: SimulatorClient = simulatorClient) {
       database: "connected",
       simulator: simulator.status,
       redis: await redisStatus(),
+    });
+  });
+
+  router.get("/assets/hanoi-terrain.stl", (_req, res) => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const stlPath = path.resolve(here, "../../../python/data/hanoi-terraprinter.com.stl");
+    res.setHeader("Content-Type", "model/stl");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.sendFile(stlPath, (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ detail: "Terrain asset not found on this deployment." });
+      }
     });
   });
 

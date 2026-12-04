@@ -21,6 +21,7 @@ const VALID_MODULES = new Set([
   "mms",
   "stackelberg",
   "sir",
+  "coupled_demand",
 ]);
 
 function validateModules(value: unknown): string[] {

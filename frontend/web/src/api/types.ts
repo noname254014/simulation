@@ -58,9 +58,22 @@ export interface TrafficMetrics {
   [key: string]: number;
 }
 
+export interface TrafficLinkResult {
+  id: string;
+  name?: string;
+  closed?: boolean;
+  congestion_ratio?: number;
+  congested_length_m?: number;
+  average_speed_kmh?: number;
+  capacity_factor?: number;
+  speed_factor?: number;
+  [key: string]: unknown;
+}
+
 export interface TrafficResult {
   metrics: TrafficMetrics;
   series: TrafficPoint[];
+  links?: TrafficLinkResult[];
   output_sha256: string;
   validity: { status: string; message: string };
 }
@@ -140,7 +153,8 @@ export type AnalysisModuleName =
   | "nsga2"
   | "mms"
   | "stackelberg"
-  | "sir";
+  | "sir"
+  | "coupled_demand";
 
 export interface AnalysisResponse {
   run_id: string;

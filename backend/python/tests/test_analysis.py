@@ -106,6 +106,26 @@ class TestRunAnalysis(unittest.TestCase):
         with self.assertRaises(ValueError):
             analysis.run_analysis({"scenario": bad, "modules": ["demand"]})
 
+    def test_coupled_demand_module(self):
+        payload = {
+            "scenario": SCENARIO,
+            "modules": ["coupled_demand"],
+            "params": {
+                "coupled_demand": {
+                    "pax_demand_per_hour": 5000,
+                    "metro_minutes": 20,
+                }
+            },
+        }
+        result = analysis.run_analysis(payload)
+        self.assertEqual(result["module_errors"], {})
+        out = result["analyses"]["coupled_demand"]
+        self.assertIn("added_demand_pcu_per_hour", out)
+        self.assertIn("baseline_metrics", out)
+        self.assertIn("coupled_metrics", out)
+        self.assertIn("delta_delay_pcu_hours", out)
+        self.assertGreaterEqual(out["added_demand_pcu_per_hour"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

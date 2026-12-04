@@ -21,6 +21,7 @@ const MODULE_LABELS: Record<AnalysisModuleName, string> = {
   mms: "MMS nghiệm số",
   stackelberg: "Stackelberg",
   sir: "Dịch SIR",
+  coupled_demand: "Metro→đường (coupled)",
 };
 
 const ALL_MODULES = Object.keys(MODULE_LABELS) as AnalysisModuleName[];

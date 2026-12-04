@@ -54,7 +54,8 @@
 | `bandit.py` — LinUCB contextual bandit (§14.3) | Đã có, có test; baseline, chưa R-GCN/CMDP/CPO/shield/OOD |
 | `conformal.py` — split conformal prediction (§14.8) | Đã có, có test |
 | `signals.py` (+) — green-wave offsets closed-form (§5.6 rút gọn) | Đã có, có test; chưa MAXBAND MILP/actuated/max-pressure |
-| `analysis.py` — endpoint phân tích: chạy scenario + 12 module (invariants/demand/assignment/signals/flood2d/resilience/monte_carlo/metrics/nsga2/mms/stackelberg/sir) | Đã nối: `POST /internal/v1/analysis` (Python), `POST /api/v1/analysis` (Express + standalone Python), trang SPA `/analysis`, có test + smoke test HTTP |
+| `analysis.py` — endpoint phân tích: chạy scenario + 13 module (invariants/demand/assignment/signals/flood2d/resilience/monte_carlo/metrics/nsga2/mms/stackelberg/sir/coupled_demand) | Đã nối: `POST /internal/v1/analysis` (Python), `POST /api/v1/analysis` (Express + standalone Python), trang SPA `/analysis`, có test + smoke test HTTP |
+| `coupled_demand` — metro→đường logit shift cộng vào demand rồi rerun `run_scenario` đầy đủ (§6.5 rút gọn, nhãn U) | Đã nối: analysis module 13, có test; coupling đầu tiên ảnh hưởng trạng thái CTM thật |
 | `nsga2.py` — NSGA-II đơn giản hóa (non-dominated sort + crowding + SBX) (§11) | Đã có, có test; chạy trên surrogate trong analysis, chưa Pareto frontier thật trên CTM |
 | `mms.py` — Method of Manufactured Solutions cho phương trình nhiệt 1-D (§12) | Đã có, có test; order hội tụ ~2 |
 | `games.py` (+) — Stackelberg bilevel liệt kê (§4.5.2 rút gọn) | Đã có, có test; nối vào analysis module `stackelberg` |
@@ -79,7 +80,7 @@
 ### 3.2. Dữ liệu
 
 - Toàn bộ mạng đường, lưu vực, mưa là **synthetic**; `data/source_inventory.json` ghi các nguồn thật (OSM, thời tiết, DEM, dân số, mưa thiết kế, quan trắc) ở trạng thái `U / VERIFY-BEFORE-USE` — chưa tải dữ liệu thật.
-- Asset địa hình STL/OBJ không commit vì bản quyền phân phối; viewer 3D chưa có trong SPA.
+- Viewer 3-D (`/globe3d`, three.js): terrain STL qua `GET /api/v1/assets/hanoi-terrain.stl`, overlay hành lang link (màu theo congestion), mặt nước theo độ sâu ngập và xe chạy theo tốc độ — tất cả **minh họa trên địa hình trang trí, chưa georeference** với mạng synthetic; STL vẫn không commit vì bản quyền phân phối, fallback khối khi thiếu file.
 
 ### 3.3. Pha P0–P13 (`PLAN.md`)
 
@@ -124,7 +125,7 @@
 | §15 | Phục hồi Bruneau, percolation, k-core, SI/SIR, viability | **Một phần** | `resilience.py` + `cascade.py` (k-core, SIR, percolation, viability 1-D lưới); **chưa** SI, viability nhiều chiều |
 | §16 | Danh mục thuật toán / bài toán mở | Tham chiếu | – |
 
-**Kết luận toán-lý:** khoảng **22/26 mục mô hình** của đặc tả đã có triển khai ở mức prototype hoặc rút gọn (thêm so với trước: IDM/MOBIL §3.7, demand §3.8, metro §6, Streeter–Phelps §7.8, cascade/percolation/SIR/viability §8.4–8.6+§15, DC grid §9, plume+AQI §10, MPC+đa mục tiêu rời rạc §11, GCI/Monte Carlo §12, 4/20 bất biến §13, LinUCB+conformal §14). Tất cả đều trên **dữ liệu và tham số synthetic**, chưa hiệu chuẩn. Tích hợp: `analysis.py` + `POST /api/v1/analysis` cho phép chạy 8 nhóm module (invariants/demand/assignment/signals/flood2d/resilience/monte_carlo/metrics) trên một scenario; các module vi mô/metro/điện/không khí vẫn là thư viện chưa nối sâu vào vòng lặp CTM. Vẫn còn thiếu/lớn: §2 multirate, §4 phần game nâng cao, §5 max-pressure/MBP, §7.5 shallow-water đầy đủ, §9 pin/OPF, §10 hóa học không khí, §11 NSGA-II/MPC nâng cao, §12 MMS/đồng hóa, §13 16 bất biến còn lại, §14 R-GCN/CMDP/shield/OOD, §15 SI/viability nhiều chiều, sector packs P11–P13.
+**Kết luận toán-lý:** khoảng **22/26 mục mô hình** của đặc tả đã có triển khai ở mức prototype hoặc rút gọn (thêm so với trước: IDM/MOBIL §3.7, demand §3.8, metro §6, Streeter–Phelps §7.8, cascade/percolation/SIR/viability §8.4–8.6+§15, DC grid §9, plume+AQI §10, MPC+đa mục tiêu rời rạc §11, GCI/Monte Carlo §12, 4/20 bất biến §13, LinUCB+conformal §14). Tất cả đều trên **dữ liệu và tham số synthetic**, chưa hiệu chuẩn. Tích hợp: `analysis.py` + `POST /api/v1/analysis` cho phép chạy 13 module (thêm nsga2/mms/stackelberg/sir/**coupled_demand**) trên một scenario; `coupled_demand` là coupling đầu tiên ảnh hưởng run thật (metro→đường→rerun CTM), các module vi mô/điện/không khí/bandit/conformal vẫn là thư viện chưa nối sâu vào vòng lặp CTM. Vẫn còn thiếu/lớn: §2 multirate, §4 phần game nâng cao, §5 max-pressure/MBP, §7.5 shallow-water đầy đủ, §9 pin/OPF, §10 hóa học không khí, §11 NSGA-II/MPC nâng cao, §12 MMS/đồng hóa, §13 16 bất biến còn lại, §14 R-GCN/CMDP/shield/OOD, §15 SI/viability nhiều chiều, sector packs P11–P13.
 
 ## 5. Việc tiếp theo hợp lý
 
