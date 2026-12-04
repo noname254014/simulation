@@ -34,6 +34,7 @@ CELL_LENGTH_M = float(NETWORK["cell_length_m"])
 STEP_SECONDS = 5
 MAX_REQUEST_BYTES = 64 * 1024
 _CODE_FILES = (
+    "analysis.py",
     "auth.py",
     "contracts.py",
     "database.py",

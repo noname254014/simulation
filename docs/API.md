@@ -31,6 +31,7 @@ API local có prefix `/api/v1`; JSON lỗi dùng `application/problem+json` vớ
 | GET | `/simulations/:id` | Chủ sở hữu/admin | 200 | 400, 401, 404 |
 | GET | `/simulations/compare?base=:id&alt=:id` | Chủ sở hữu/admin | 200 | 400, 401, 404 |
 | POST | `/simulations/:id/replay` | analyst/admin, chủ sở hữu hoặc admin | 200 | 400, 401, 403, 404, 429, 503 |
+| POST | `/analysis` | analyst/admin | 200 | 401, 403, 422, 429, 503 |
 | GET | `/admin/users`, `/admin/audit` | admin | 200 | 401, 403 |
 | PATCH | `/admin/users/:id/role` | admin | 200 | 400, 401, 403, 409, 422 |
 
@@ -47,6 +48,20 @@ Endpoint realtime ngoài prefix REST, dùng chung HTTP server của API. Client 
 Khi `REDIS_URL` được cấu hình, các sự kiện được publish qua channel `hcos:run-events` để nhiều instance API nhận cùng sự kiện; mỗi event có `origin` (instance id) để tránh echo.
 
 `POST /scenarios` nhận `{ "name", "description", "inputs" }`. `POST /simulations` nhận `{ "scenarioId" }`; kết quả chạy được lưu thành resource và trả `Location`. Dùng `PATCH` để cập nhật một phần và `DELETE` để xóa; kịch bản có lượt chạy bị từ chối xóa bằng 409.
+
+## Phân tích `/analysis`
+
+`POST /api/v1/analysis` (analyst/admin, rate-limit 10/phút) chạy một kịch bản rồi áp các module toán-lý mở rộng. Body:
+
+```json
+{
+  "inputs": { "...các trường ScenarioRequest như /scenarios..." },
+  "modules": ["invariants", "demand", "assignment", "signals", "flood2d", "resilience", "monte_carlo", "metrics"],
+  "params": { "monte_carlo": {"n_runs": 4}, "metrics": {"observed": [...], "simulated": [...]} }
+}
+```
+
+Engine Python expose cùng chức năng ở `POST /internal/v1/analysis` (token `X-HCOS-Simulator-Token`). Kết quả **không lưu** vào MongoDB — chỉ trả về trực tiếp: `{ run_id, scenario, modules_run, module_errors, baseline_metrics, analyses, validity }`. Mỗi module lỗi được ghi trong `module_errors` mà không làm hỏng các module khác. Tất cả đầu ra mang nhãn synthetic/unverified. Engine Python standalone cũng phục vụ `POST /api/v1/analysis` (yêu cầu đăng nhập).
 
 ## MongoDB collections và quan hệ
 

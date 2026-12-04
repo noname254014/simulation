@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 SESSION_COOKIE_NAME = "hcos_session"
 SESSION_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
-_AUTHENTICATED_PATHS = ("/api/v1/simulations",)
+_AUTHENTICATED_PATHS = ("/api/v1/simulations", "/api/v1/analysis")
 
 
 class AuthenticationMiddleware:

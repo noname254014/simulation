@@ -2,6 +2,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { HttpError } from "../lib/errors.js";
 import { notFound } from "../middleware/errorHandler.js";
+import { createAnalysisRouter } from "./analysisRoutes.js";
 import adminRoutes from "./adminRoutes.js";
 import authRoutes from "./authRoutes.js";
 import { createDataRouter } from "./dataRoutes.js";
@@ -32,6 +33,7 @@ export function createApiRouter(engine: SimulatorClient = simulatorClient) {
   router.use("/", createDataRouter(engine));
   router.use("/scenarios", createScenarioRouter(engine));
   router.use("/simulations", createSimulationRouter(engine));
+  router.use("/analysis", createAnalysisRouter(engine));
   router.use("/admin", adminRoutes);
   router.use(notFound);
 

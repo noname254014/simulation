@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from analysis import run_analysis, validate_analysis_request
 from auth import AuthService, AuthValidationError, InvalidCredentials, LoginRateLimited
 from contracts import CONTRACT_VERSION, get_contracts_document
 from database import SQLiteDatabase
@@ -276,6 +277,7 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
         if path in {
             "/internal/v1/simulations/validate",
             "/internal/v1/simulations/run",
+            "/internal/v1/analysis",
         }:
             self._handle_internal_simulation(path)
             return
@@ -426,6 +428,28 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
             self._send_json(200, result)
             return
 
+        if path == "/api/v1/analysis":
+            body_valid, payload = self._read_json_body()
+            if not body_valid:
+                return
+            try:
+                result = run_analysis(payload)
+            except ValueError as error:
+                self._send_problem(422, "Unprocessable Content", str(error))
+                return
+            except RuntimeError as error:
+                print(f"Analysis execution failed: {error}")
+                self._send_problem(
+                    500,
+                    "Internal error",
+                    "Internal error.",
+                    type_uri="urn:hcos:error:internal",
+                    code="INTERNAL",
+                )
+                return
+            self._send_json(200, result)
+            return
+
         if path.startswith("/api/v1/simulations/") and path.endswith("/replay"):
             run_id = path.removeprefix("/api/v1/simulations/").removesuffix("/replay")
             if run_id and "/" not in run_id:
@@ -448,7 +472,9 @@ class HanoiCityHandler(BaseHTTPRequestHandler):
         if not body_valid:
             return
         try:
-            if path.endswith("/validate"):
+            if path == "/internal/v1/analysis":
+                result = run_analysis(payload)
+            elif path.endswith("/validate"):
                 result = validate_request(payload)
             else:
                 result = run_scenario(payload)

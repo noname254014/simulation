@@ -1,0 +1,390 @@
+"""Analysis endpoint: run a scenario plus selected math/physics modules.
+
+Request payload:
+    {
+      "scenario": { ...same fields as the scenario contract... },
+      "modules": ["invariants", "demand", "assignment", "signals",
+                  "flood2d", "resilience", "monte_carlo", "metrics"],
+      "params": { ...optional per-module overrides... }
+    }
+
+Every module output carries synthetic/unverified labels; nothing here is
+calibrated to Hanoi observations.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any
+
+import assignment
+import demand as demand_mod
+import flood2d
+import games
+import invariants
+import metrics as metrics_mod
+import montecarlo
+import resilience
+import signals
+from simulator import NETWORK, _LINKS, run_scenario, validate_request
+
+
+VALID_MODULES = (
+    "invariants",
+    "demand",
+    "assignment",
+    "signals",
+    "flood2d",
+    "resilience",
+    "monte_carlo",
+    "metrics",
+)
+
+MAX_MODULES = len(VALID_MODULES)
+MAX_PARAMS_BYTES = 16 * 1024
+MAX_MC_RUNS = 8
+MC_RUNS_DEFAULT = 4
+
+
+def _assignment_links() -> dict[str, dict[str, float]]:
+    links: dict[str, dict[str, float]] = {}
+    corridor_tt = 0.0
+    min_capacity = float("inf")
+    for link in _LINKS:
+        t0 = float(link["length_m"]) / float(link["free_speed_mps"])
+        cap = float(link["capacity_pcu_per_hour_per_lane"]) * int(link["lanes"])
+        corridor_tt += t0
+        min_capacity = min(min_capacity, cap)
+        links[link["id"]] = {
+            "free_flow_s": t0,
+            "capacity_vph": cap,
+            "alpha": 0.15,
+            "beta": 4.0,
+        }
+    # Synthetic bypass used ONLY for assignment analysis (U, not in CTM sim).
+    links["analysis-bypass"] = {
+        "free_flow_s": corridor_tt * 1.4,
+        "capacity_vph": min_capacity,
+        "alpha": 0.15,
+        "beta": 4.0,
+    }
+    return links
+
+
+def _analysis_assignment(scenario: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    links = _assignment_links()
+    corridor_path = [link["id"] for link in _LINKS]
+    closed = scenario.get("closed_link_id")
+    paths = []
+    if closed is None or closed not in corridor_path:
+        paths.append({"od": "od-main", "path_index": 0, "links": corridor_path})
+    else:
+        # corridor broken by closure: remaining segments become separate OD paths
+        seg: list[str] = []
+        for lid in corridor_path:
+            if lid == closed:
+                if seg:
+                    paths.append({"od": "od-main", "path_index": len(paths), "links": seg})
+                    seg = []
+            else:
+                seg.append(lid)
+        if seg:
+            paths.append({"od": "od-main", "path_index": len(paths), "links": seg})
+    paths.append({"od": "od-main", "path_index": len(paths), "links": ["analysis-bypass"]})
+    demands = [{"id": "od-main", "demand_vph": float(scenario["demand_pcu_per_hour"])}]
+
+    iterations = int(params.get("assignment_iterations", 100))
+    results = {}
+    for method in ("aon", "ue", "so"):
+        results[method] = assignment.assign_static(
+            demands, paths, links, method=method, iterations=iterations
+        )
+    ue_cost = results["ue"]["total_user_cost_s_vph"]
+    so_cost = results["so"]["total_user_cost_s_vph"]
+    poa = games.price_of_anarchy(ue_cost, so_cost) if so_cost > 0 else None
+    return {
+        "demands_vph": demands,
+        "paths": [{"od": p["od"], "path_index": p["path_index"], "links": p["links"]} for p in paths],
+        "results": results,
+        "price_of_anarchy": poa,
+        "poa_bound_degree4": games.poa_bound(4),
+        "note": (
+            "Static assignment on corridor + synthetic bypass (U). "
+            "PoA bound applies to static splittable games only, not the CTM run."
+        ),
+    }
+
+
+def _analysis_demand(params: dict[str, Any]) -> dict[str, Any]:
+    dp = params.get("demand", {}) if isinstance(params.get("demand"), dict) else {}
+    origins = dp.get("origins", [400.0, 600.0, 500.0])
+    destinations = dp.get("destinations", [500.0, 500.0, 500.0])
+    costs = dp.get(
+        "costs",
+        [[5.0, 15.0, 25.0], [15.0, 5.0, 20.0], [25.0, 20.0, 5.0]],
+    )
+    result = demand_mod.furness(
+        origins,
+        destinations,
+        costs,
+        kind=dp.get("deterrence", "exp"),
+        beta=float(dp.get("beta", 0.1)),
+        gamma=float(dp.get("gamma", 1.0)),
+        n=float(dp.get("n", 1.0)),
+        tol=1e-9,
+        max_iter=100,
+    )
+    result["note"] = (
+        "Doubly-constrained gravity model (Furness IPF); zones/costs are "
+        "synthetic placeholders pending real OD data (U)."
+    )
+    return result
+
+
+def _analysis_signals(scenario: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    sp = params.get("signals", {}) if isinstance(params.get("signals"), dict) else {}
+    distances = sp.get("distances_m", [float(link["length_m"]) for link in _LINKS])
+    speed = float(sp.get("speed_mps", min(float(l["free_speed_mps"]) for l in _LINKS)))
+    cycle = float(sp.get("cycle_s", 90.0))
+    weights = sp.get("weights")
+    result = signals.green_wave_offsets(distances, speed, cycle, weights)
+    result["note"] = (
+        "Closed-form green-wave offsets for the corridor links (U). "
+        "Full MAXBAND MILP and actuated/max-pressure control are not implemented."
+    )
+    return result
+
+
+def _analysis_flood2d(scenario: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    fp = params.get("flood2d", {}) if isinstance(params.get("flood2d"), dict) else {}
+    rows = int(fp.get("rows", 6))
+    cols = int(fp.get("cols", 6))
+    cell_m = float(fp.get("cell_size_m", 150.0))
+    diffusion = float(fp.get("diffusion_m2_per_s", 0.5))
+    dt = float(fp.get("time_step_s", 300.0))
+    duration_s = float(scenario["duration_minutes"]) * 60.0
+    rain_mm_h = float(scenario["rainfall_intensity_mm_per_hour"])
+    rain_m_s = rain_mm_h / 3.6e6
+    if rain_m_s > 0 and dt > cell_m * cell_m / (4.0 * max(diffusion, 1e-9)):
+        # keep stability even if user picks large dt
+        dt = cell_m * cell_m / (4.0 * diffusion) * 0.9
+    initial = [[0.0] * cols for _ in range(rows)]
+    result = flood2d.simulate_diffusion(
+        initial,
+        cell_size_m=cell_m,
+        diffusion_m2_per_s=diffusion,
+        time_step_s=dt,
+        duration_s=duration_s,
+        rainfall_m_per_s=rain_m_s,
+        infiltration_m_per_s=float(fp.get("infiltration_m_per_s", 0.0)),
+        drainage_m_per_s=float(fp.get("drainage_m_per_s", 0.0)),
+        record_every=max(1, int(duration_s / dt) // 24 or 1),
+    )
+    snaps = result.get("snapshots", [])
+    max_depth = max((float(s.get("max_depth_m", 0.0)) for s in snaps), default=0.0)
+    final_grid = snaps[-1].get("grid", []) if snaps else []
+    flooded_cells = sum(1 for row in final_grid for v in row if v > 0.01)
+    last = snaps[-1] if snaps else None
+    return {
+        "grid_rows": rows,
+        "grid_cols": cols,
+        "cell_size_m": cell_m,
+        "rainfall_m_per_s": rain_m_s,
+        "duration_s": duration_s,
+        "steps": result.get("steps"),
+        "max_depth_m": max_depth,
+        "flooded_cells_gt_1cm_final": flooded_cells,
+        "final_volume_m3": result.get("final_volume_m3"),
+        "final_snapshot": last,
+        "note": (
+            "Linear 2-D diffusion (reduced model); no momentum, no terrain. "
+            "Grid/rainfall synthetic (U)."
+        ),
+    }
+
+
+def _analysis_resilience(run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    series = run.get("baseline", {}).get("series", [])
+    free_kmh = min(float(l["free_speed_mps"]) for l in _LINKS) * 3.6
+    functionality = []
+    for point in series:
+        speed = float(point.get("average_speed_kmh", 0.0))
+        functionality.append(min(1.0, speed / free_kmh) if free_kmh > 0 else 0.0)
+    if functionality:
+        tri = resilience.resilience_triangle(functionality, q0=1.0, dt=60.0)
+    else:
+        tri = {"resilience_r": None, "note": "no series"}
+    metrics = run.get("baseline", {}).get("metrics", {})
+    requested = float(metrics.get("requested_pcu", 0.0)) or 1.0
+    delay_ratio = min(1.0, float(metrics.get("delay_pcu_hours", 0.0)) / max(requested, 1.0))
+    congested = float(metrics.get("congested_length_m", 0.0))
+    network_len = sum(float(l["length_m"]) for l in _LINKS)
+    robustness = tri.get("min_functionality_ratio", 0.0)
+    redundancy = max(0.0, 1.0 - congested / max(network_len, 1.0))
+    resourcefulness = max(0.0, 1.0 - delay_ratio)
+    rapidity = tri.get("mean_functionality_ratio", 0.0)
+    dims = resilience.bruneau_dimensions(robustness, redundancy, resourcefulness, rapidity)
+    return {
+        "functionality_curve": functionality,
+        "resilience_triangle": tri,
+        "bruneau_dimensions": dims,
+        "note": (
+            "Bruneau scoring mapped from run metrics (simplified, U): "
+            "robustness=min speed ratio, redundancy=1-congested fraction, "
+            "resourcefulness=1-delay/requested, rapidity=mean speed ratio."
+        ),
+    }
+
+
+def _analysis_monte_carlo(
+    scenario: dict[str, Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    mp = params.get("monte_carlo", {}) if isinstance(params.get("monte_carlo"), dict) else {}
+    n = int(mp.get("n_runs", MC_RUNS_DEFAULT))
+    n = max(1, min(MAX_MC_RUNS, n))
+    delay_samples = []
+    speed_samples = []
+    balance_samples = []
+    for i in range(n):
+        s = copy.deepcopy(scenario)
+        s["seed"] = (int(scenario["seed"]) + i) % (2**31)
+        run = run_scenario(s)
+        m = run["baseline"]["metrics"]
+        delay_samples.append(float(m["delay_pcu_hours"]))
+        speed_samples.append(float(m["average_speed_kmh"]))
+        balance_samples.append(float(m["mass_balance_error_pcu"]))
+    return {
+        "n_runs": n,
+        "seed_base": int(scenario["seed"]),
+        "delay_pcu_hours": montecarlo.monte_carlo_summary(delay_samples),
+        "average_speed_kmh": montecarlo.monte_carlo_summary(speed_samples),
+        "mass_balance_error_pcu": montecarlo.monte_carlo_summary(balance_samples),
+        "note": "Seed-perturbed ensemble over the full scenario pipeline (U).",
+    }
+
+
+def _analysis_invariants(run: dict[str, Any]) -> dict[str, Any]:
+    baseline = run.get("baseline", {})
+    metrics = baseline.get("metrics", {})
+    finite = invariants.check_finite_nonneg(metrics)
+    mass_err = float(metrics.get("mass_balance_error_pcu", float("nan")))
+    mass_ok = abs(mass_err) <= 1e-6 if mass_err == mass_err else False
+    series = baseline.get("series", [])
+    events = [(float(p.get("minute", 0.0)), 0, i) for i, p in enumerate(series)]
+    order = invariants.check_event_order(events)
+    ctm_invariants = baseline.get("invariants", {})
+    return {
+        "finite_nonneg_metrics": finite,
+        "mass_balance_ok": mass_ok,
+        "mass_balance_error_pcu": mass_err,
+        "series_order_ok": order["ok"],
+        "ctm_invariants": ctm_invariants,
+        "metro_conservation": "not_applicable_no_metro_in_scenario",
+        "note": "Subset of INV checks (INV-09/INV-01-lite/INV-04-lite); full INV-01..20 suite not wired.",
+    }
+
+
+def _analysis_metrics(params: dict[str, Any]) -> dict[str, Any]:
+    mp = params.get("metrics", {}) if isinstance(params.get("metrics"), dict) else {}
+    out: dict[str, Any] = {}
+    if "observed" in mp and "simulated" in mp:
+        obs = [float(v) for v in mp["observed"]]
+        sim = [float(v) for v in mp["simulated"]]
+        out["series"] = {
+            "rmse": metrics_mod.rmse(obs, sim),
+            "mae": metrics_mod.mae(obs, sim),
+            "mean_bias": metrics_mod.mean_bias(obs, sim),
+            "mape": metrics_mod.mape(obs, sim),
+            "nash_sutcliffe": metrics_mod.nash_sutcliffe(obs, sim),
+        }
+    if "observed_link_flows" in mp and "simulated_link_flows" in mp:
+        out["link_flows_geh"] = metrics_mod.geh_report(
+            mp["observed_link_flows"], mp["simulated_link_flows"]
+        )
+    if not out:
+        out["skipped"] = (
+            "Provide params.metrics.observed/simulated series or "
+            "observed_link_flows/simulated_link_flows to compute validation metrics."
+        )
+    return out
+
+
+_MODULE_FUNCS = {
+    "invariants": lambda scenario, run, params: _analysis_invariants(run),
+    "demand": lambda scenario, run, params: _analysis_demand(params),
+    "assignment": lambda scenario, run, params: _analysis_assignment(scenario, params),
+    "signals": lambda scenario, run, params: _analysis_signals(scenario, params),
+    "flood2d": lambda scenario, run, params: _analysis_flood2d(scenario, params),
+    "resilience": lambda scenario, run, params: _analysis_resilience(run, params),
+    "monte_carlo": lambda scenario, run, params: _analysis_monte_carlo(scenario, params),
+    "metrics": lambda scenario, run, params: _analysis_metrics(params),
+}
+
+
+def validate_analysis_request(payload: Any) -> dict[str, Any]:
+    """Validate the analysis request envelope (scenario + modules + params)."""
+    if not isinstance(payload, dict):
+        raise ValueError("Request body must be a JSON object.")
+    allowed = {"scenario", "modules", "params"}
+    unknown = set(payload) - allowed
+    if unknown:
+        raise ValueError(f"Unknown field(s): {', '.join(sorted(unknown))}.")
+    if "scenario" not in payload:
+        raise ValueError("scenario is required.")
+    scenario = validate_request(payload["scenario"])
+    modules = payload.get("modules")
+    if (
+        not isinstance(modules, list)
+        or not modules
+        or len(modules) > MAX_MODULES
+        or any(not isinstance(m, str) or m not in VALID_MODULES for m in modules)
+        or len(set(modules)) != len(modules)
+    ):
+        raise ValueError(
+            f"modules must be a non-empty list of unique names from: "
+            f"{', '.join(VALID_MODULES)}."
+        )
+    params = payload.get("params", {})
+    if not isinstance(params, dict):
+        raise ValueError("params must be a JSON object.")
+    try:
+        size = len(json.dumps(params).encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("params must be JSON-serializable.") from exc
+    if size > MAX_PARAMS_BYTES:
+        raise ValueError("params exceeds the 16 KiB limit.")
+    return {"scenario": scenario, "modules": list(modules), "params": params}
+
+
+def run_analysis(payload: Any) -> dict[str, Any]:
+    """Run the scenario once, then each requested analysis module."""
+    req = validate_analysis_request(payload)
+    scenario = req["scenario"]
+    params = req["params"]
+
+    run = run_scenario(scenario)
+    analyses: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for module in req["modules"]:
+        try:
+            analyses[module] = _MODULE_FUNCS[module](scenario, run, params)
+        except Exception as exc:  # keep one module failure from killing the run
+            analyses[module] = {"error": str(exc)}
+            errors[module] = str(exc)
+
+    return {
+        "run_id": run["baseline"]["run_id"],
+        "scenario": scenario,
+        "modules_run": req["modules"],
+        "module_errors": errors,
+        "baseline_metrics": run["baseline"]["metrics"],
+        "analyses": analyses,
+        "validity": {
+            "status": "synthetic_unverified",
+            "message": (
+                "Analysis modules run on synthetic/unverified parameters; "
+                "not calibrated to Hanoi observations."
+            ),
+        },
+    }

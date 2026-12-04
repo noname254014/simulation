@@ -180,6 +180,26 @@ export class SimulatorClient {
     ));
   }
 
+  async analysis(input: {
+    scenario: ScenarioInput;
+    modules: string[];
+    params?: Record<string, unknown>;
+  }): Promise<unknown> {
+    const result = await request(
+      "/internal/v1/analysis",
+      { method: "POST", body: JSON.stringify(input) },
+      true,
+    );
+    if (!isRecord(result) || !isRecord(result.analyses) || !isRecord(result.baseline_metrics)) {
+      throw new HttpError(
+        503,
+        "SIMULATOR_UNAVAILABLE",
+        "Simulator returned an incomplete analysis result.",
+      );
+    }
+    return result;
+  }
+
   async get(path: "/api/v1/network" | "/api/v1/basin" | "/api/v1/contracts"): Promise<unknown> {
     const internalPath = path.replace("/api/v1/", "/internal/v1/");
     return request(internalPath, {}, true);

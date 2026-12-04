@@ -54,11 +54,12 @@
 | `bandit.py` — LinUCB contextual bandit (§14.3) | Đã có, có test; baseline, chưa R-GCN/CMDP/CPO/shield/OOD |
 | `conformal.py` — split conformal prediction (§14.8) | Đã có, có test |
 | `signals.py` (+) — green-wave offsets closed-form (§5.6 rút gọn) | Đã có, có test; chưa MAXBAND MILP/actuated/max-pressure |
+| `analysis.py` — endpoint phân tích: chạy scenario + 8 module (invariants/demand/assignment/signals/flood2d/resilience/monte_carlo/metrics) | Đã nối: `POST /internal/v1/analysis` (Python), `POST /api/v1/analysis` (Express + standalone Python), có test + smoke test HTTP |
 
 ### 2.4. Kiểm thử hiện có
 
 - `npm run build`: pass (API + SPA). `npm test`: 1 integration suite pass trên MongoDB (DB `*_test` ngẫu nhiên).
-- Python: **129 tests pass** (`backend/python/tests/` — 59 cũ + 70 mới cho metrics/assignment/signals/flood2d/optimize/resilience và batch 2: microscopic/demand/metro/waterquality/cascade/powergrid/airquality/games/mpc/montecarlo/invariants/bandit/conformal).
+- Python: **139 tests pass** (`backend/python/tests/` — 59 cũ + 80 mới cho metrics/assignment/signals/flood2d/optimize/resilience, batch 2 và analysis endpoint).
 - WebSocket `/ws`: đã kiểm chứng end-to-end (đăng ký → cookie → connect → nhận `simulation.run.started/completed`). Redis ở chế độ `disabled` khi không có `REDIS_URL`; `/health` báo `redis:"disabled"|"ok"|"error"`.
 
 ## 3. Chưa làm / không làm (theo đặc tả)
@@ -118,7 +119,7 @@
 | §15 | Phục hồi Bruneau, percolation, k-core, SI/SIR, viability | **Một phần** | `resilience.py` + `cascade.py` (k-core, SIR, percolation, viability 1-D lưới); **chưa** SI, viability nhiều chiều |
 | §16 | Danh mục thuật toán / bài toán mở | Tham chiếu | – |
 
-**Kết luận toán-lý:** khoảng **22/26 mục mô hình** của đặc tả đã có triển khai ở mức prototype hoặc rút gọn (thêm so với trước: IDM/MOBIL §3.7, demand §3.8, metro §6, Streeter–Phelps §7.8, cascade/percolation/SIR/viability §8.4–8.6+§15, DC grid §9, plume+AQI §10, MPC+đa mục tiêu rời rạc §11, GCI/Monte Carlo §12, 4/20 bất biến §13, LinUCB+conformal §14). Tất cả đều trên **dữ liệu và tham số synthetic**, chưa hiệu chuẩn, các module mới hầu hết **chưa nối vào `simulator.py`/scenario API**. Vẫn còn thiếu/lớn: §2 multirate, §4 phần game nâng cao, §5 max-pressure/MBP, §7.5 shallow-water đầy đủ, §9 pin/OPF, §10 hóa học không khí, §11 NSGA-II/MPC nâng cao, §12 MMS/đồng hóa, §13 16 bất biến còn lại, §14 R-GCN/CMDP/shield/OOD, §15 SI/viability nhiều chiều, sector packs P11–P13.
+**Kết luận toán-lý:** khoảng **22/26 mục mô hình** của đặc tả đã có triển khai ở mức prototype hoặc rút gọn (thêm so với trước: IDM/MOBIL §3.7, demand §3.8, metro §6, Streeter–Phelps §7.8, cascade/percolation/SIR/viability §8.4–8.6+§15, DC grid §9, plume+AQI §10, MPC+đa mục tiêu rời rạc §11, GCI/Monte Carlo §12, 4/20 bất biến §13, LinUCB+conformal §14). Tất cả đều trên **dữ liệu và tham số synthetic**, chưa hiệu chuẩn. Tích hợp: `analysis.py` + `POST /api/v1/analysis` cho phép chạy 8 nhóm module (invariants/demand/assignment/signals/flood2d/resilience/monte_carlo/metrics) trên một scenario; các module vi mô/metro/điện/không khí vẫn là thư viện chưa nối sâu vào vòng lặp CTM. Vẫn còn thiếu/lớn: §2 multirate, §4 phần game nâng cao, §5 max-pressure/MBP, §7.5 shallow-water đầy đủ, §9 pin/OPF, §10 hóa học không khí, §11 NSGA-II/MPC nâng cao, §12 MMS/đồng hóa, §13 16 bất biến còn lại, §14 R-GCN/CMDP/shield/OOD, §15 SI/viability nhiều chiều, sector packs P11–P13.
 
 ## 5. Việc tiếp theo hợp lý
 
