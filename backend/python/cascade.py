@@ -1,0 +1,220 @@
+"""MOD-CAS: infrastructure cascade (Motter-Lai style) and network resilience (§8.4-8.6).
+
+Motter-Lai 2002 cascade on a weighted network:
+    node i fails when load L_i = sum_j w_ij * theta_j exceeds capacity
+    C_i = 1 - alpha * (b_i - b_min)/(b_max - b_min), where b_i is betweenness.
+Iterate: remove failed nodes, redistribute flow, repeat until stable.
+
+Also provides k-core decomposition and a simple bond-percolation threshold
+estimate. All are structural/synthetic analyses (U).
+"""
+
+from __future__ import annotations
+
+import heapq
+import math
+from collections import defaultdict
+from typing import Any
+
+
+def _dijkstra(n: int, adj: dict[int, dict[int, float]], src: int):
+    dist = [float("inf")] * n
+    prev = [-1] * n
+    dist[src] = 0.0
+    pq = [(0.0, src)]
+    while pq:
+        d, u = heapq.heappop(pq)
+        if d > dist[u]:
+            continue
+        for v, w in adj.get(u, {}).items():
+            nd = d + w
+            if nd < dist[v]:
+                dist[v] = nd
+                prev[v] = u
+                heapq.heappush(pq, (nd, v))
+    return dist, prev
+
+
+def betweenness_centrality(n: int, edges: list[tuple[int, int, float]]) -> list[float]:
+    """Approximate weighted betweenness via Dijkstra + path counting."""
+    adj: dict[int, dict[int, float]] = defaultdict(dict)
+    for u, v, w in edges:
+        adj[u][v] = w
+        adj[v][u] = w
+    bc = [0.0] * n
+    for s in range(n):
+        dist, prev = _dijkstra(n, adj, s)
+        # count shortest paths and accumulate
+        # dependency accumulation (Brandes) — simplified: count via predecessors
+        sigma = [0.0] * n
+        sigma[s] = 1.0
+        order = sorted(range(n), key=lambda x: dist[x])
+        for v in reversed(order):
+            if math.isinf(dist[v]):
+                continue
+            # predecessors: nodes u with dist[u]+w(u,v)==dist[v]
+            for u, w in adj.get(v, {}).items():
+                if abs(dist[u] + w - dist[v]) < 1e-9:
+                    sigma[u] += sigma[v]
+        delta = [0.0] * n
+        for v in reversed(order):
+            if math.isinf(dist[v]) or v == s:
+                continue
+            for u, w in adj.get(v, {}).items():
+                if abs(dist[u] + w - dist[v]) < 1e-9 and sigma[v] > 0:
+                    delta[u] += (sigma[u] / sigma[v]) * (1 + delta[v])
+            bc[v] += delta[v] if v != s else 0.0
+    # normalize: undirected -> divide by 2
+    return [x / 2.0 for x in bc]
+
+
+def motter_lai_cascade(
+    n: int,
+    edges: list[tuple[int, int, float]],
+    alpha: float,
+    max_rounds: int = 50,
+) -> dict[str, Any]:
+    """Run the Motter-Lai cascade; returns failed set per round.
+
+    alpha in [0,1]: higher alpha => more capacity heterogeneity => larger cascades.
+    """
+    adj_edges = [e for e in edges]
+    active = set(range(n))
+    # capacities from betweenness on the full network
+    bc = betweenness_centrality(n, adj_edges)
+    bmin, bmax = min(bc), max(bc)
+    capacity = [1.0 - alpha * ((b - bmin) / (bmax - bmin) if bmax > bmin else 0.0) for b in bc]
+    rounds = []
+    for _ in range(max_rounds):
+        sub_edges = [e for e in adj_edges if e[0] in active and e[1] in active]
+        # loads: recompute betweenness on remaining network
+        rem = sorted(active)
+        idx = {node: i for i, node in enumerate(rem)}
+        sub = [(idx[u], idx[v], w) for u, v, w in sub_edges]
+        if not rem:
+            failed_now = []
+        else:
+            bc_sub = betweenness_centrality(len(rem), sub) if sub else [0.0] * len(rem)
+            loads = {rem[i]: bc_sub[i] for i in range(len(rem))}
+            failed_now = [node for node in rem if loads.get(node, 0.0) > capacity[node]]
+        if not failed_now:
+            break
+        for node in failed_now:
+            active.discard(node)
+        rounds.append(sorted(failed_now))
+    total_failed = n - len(active)
+    return {
+        "failed_per_round": rounds,
+        "total_failed": total_failed,
+        "survivors": len(active),
+        "cascade_size": total_failed / n,
+        "note": "Motter-Lai 2002 overload cascade; capacities U/synthetic.",
+    }
+
+
+def k_core(n: int, edges: list[tuple[int, int, float]], k: int) -> list[int]:
+    """Return nodes in the k-core (unweighted degree)."""
+    adj: dict[int, set[int]] = defaultdict(set)
+    for u, v, _ in edges:
+        adj[u].add(v)
+        adj[v].add(u)
+    degree = {i: len(adj.get(i, ())) for i in range(n)}
+    removed = set()
+    stack = [i for i in range(n) if degree[i] < k]
+    while stack:
+        u = stack.pop()
+        if u in removed:
+            continue
+        removed.add(u)
+        for v in adj.get(u, ()):
+            if v not in removed:
+                degree[v] -= 1
+                if degree[v] < k:
+                    stack.append(v)
+    return sorted(set(range(n)) - removed)
+
+
+def percolation_threshold_er(avg_degree: float) -> float:
+    """Bond/site percolation threshold estimate for ER-like networks.
+
+    For configuration model: p_c = <k> / (<k^2> - <k>). For Poisson (ER):
+    <k^2>-<k> = <k>^2 => p_c = 1/<k>. Returns None if avg_degree <= 1.
+    """
+    if avg_degree <= 1:
+        return None
+    return 1.0 / avg_degree
+
+
+def sir_final_size(avg_degree: float, beta: float, gamma: float) -> dict[str, float]:
+    """SIR epidemic final-size estimate via message-passing for ER networks.
+
+    R0 = beta/gamma * (avg_degree - 1) approx for configuration model;
+    final fraction r solves r = 1 - exp(-R0 * r) (Poisson approx).
+    """
+    if gamma <= 0:
+        raise ValueError("gamma must be positive.")
+    R0 = (beta / gamma) * max(0.0, avg_degree - 1.0)
+    if R0 <= 1:
+        return {"R0": R0, "final_fraction": 0.0}
+    # solve r = 1 - exp(-R0 r) by fixed point
+    r = 0.5
+    for _ in range(1000):
+        r_new = 1.0 - math.exp(-R0 * r)
+        if abs(r_new - r) < 1e-12:
+            break
+        r = r_new
+    return {"R0": R0, "final_fraction": r}
+
+
+def viability_1d_interval(
+    lo: float,
+    hi: float,
+    f,
+    safe_set,
+    dt: float = 1.0,
+    steps: int = 100,
+    n_grid: int = 200,
+) -> dict:
+    """Approximate viability kernel for a 1-D controlled system (§15 viability).
+
+    Discretize [lo,hi] into n_grid states; a state is viable if there EXISTS a
+    control keeping it inside safe_set for `steps` steps under dynamics
+    x' = x + f(x, u)*dt with u sampled from a small grid. Backward induction.
+    Returns surviving interval endpoints approximation. U/simplified.
+    """
+    if not (lo < hi) or dt <= 0 or steps < 1 or n_grid < 2:
+        raise ValueError("bad parameters")
+    controls = [i / 10.0 for i in range(-10, 11)]  # u in [-1,1]
+    states = [lo + (hi - lo) * i / (n_grid - 1) for i in range(n_grid)]
+    viable = set(range(n_grid))
+    for _ in range(steps):
+        new_viable = set()
+        for idx in viable:
+            x = states[idx]
+            if not safe_set(x):
+                continue
+            # exists control keeping successor viable or safe boundary
+            ok = False
+            for u in controls:
+                xn = x + f(x, u) * dt
+                if not safe_set(xn):
+                    continue
+                # successor must be in viable set or on boundary grid
+                j = min(range(n_grid), key=lambda k: abs(states[k] - xn))
+                if j in viable or abs(states[j] - xn) < (hi - lo) / n_grid:
+                    ok = True
+                    break
+            if ok:
+                new_viable.add(idx)
+        viable = new_viable
+        if not viable:
+            break
+    if not viable:
+        return {"viable": False, "interval": None}
+    vs = [states[i] for i in sorted(viable)]
+    return {
+        "viable": True,
+        "interval": (min(vs), max(vs)),
+        "n_viable_states": len(vs),
+        "note": "Grid-approximate viability kernel; U simplification of §15.",
+    }

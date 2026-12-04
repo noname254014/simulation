@@ -120,3 +120,46 @@ def evaluate_plan(
             }
         )
     return rows
+
+
+def green_wave_offsets(
+    distances_m: list[float],
+    speed_mps: float,
+    cycle_s: float,
+    weights: list[float] | None = None,
+) -> dict:
+    """Closed-form green-wave offsets (§5.6 simplified, MVP).
+
+    Travel time tau_i = d_i / v between consecutive junctions. Ideal offset
+    aligns greens: theta_{i+1} = theta_i + tau_i (mod C). We report offsets
+    modulo cycle and the two-way imbalance (min distance of tau+tau' to a
+    multiple of C), which the spec shows cannot be fully removed by C alone.
+    """
+    if speed_mps <= 0 or cycle_s <= 0:
+        raise ValueError("speed and cycle must be positive.")
+    if not distances_m:
+        return {"offsets_s": [], "note": "no links"}
+    if weights is None:
+        weights = [1.0] * len(distances_m)
+    if len(weights) != len(distances_m):
+        raise ValueError("weights length mismatch")
+    taus = [d / speed_mps for d in distances_m]
+    offsets = []
+    acc = 0.0
+    for tau in taus:
+        offsets.append(acc % cycle_s)
+        acc += tau
+    # two-way imbalance per link: residual of tau to nearest multiple of C
+    imbalance = []
+    for tau, w in zip(taus, weights):
+        k = round(tau / cycle_s)
+        resid = abs(tau - k * cycle_s)
+        imbalance.append({"tau_s": tau, "weight": w, "min_deviation_s": resid})
+    total_dev = sum(w * i["min_deviation_s"] for w, i in zip(weights, imbalance))
+    return {
+        "offsets_s": offsets,
+        "link_travel_times_s": taus,
+        "two_way_imbalance": imbalance,
+        "weighted_total_deviation_s": total_dev,
+        "note": "U: closed-form only; full MAXBAND MILP deferred (P5).",
+    }

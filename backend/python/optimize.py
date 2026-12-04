@@ -128,3 +128,50 @@ def spsa_calibrate(
         "method": "spsa",
         "note": "Gradient-free stochastic approximation; gains are placeholders.",
     }
+
+
+def weighted_sum_search(
+    objectives: list,
+    weights: list[float],
+    candidates: list,
+) -> dict:
+    """Weighted-sum scalarization over a discrete candidate set (§11 multiobjective).
+
+    objectives[i] is a callable candidate->float (minimize). Returns best
+    candidate and per-objective values. U: discrete candidates only.
+    """
+    if not objectives or not candidates:
+        raise ValueError("need objectives and candidates")
+    if len(weights) != len(objectives):
+        raise ValueError("weights length mismatch")
+    best = None
+    for cand in candidates:
+        vals = [f(cand) for f in objectives]
+        score = sum(w * v for w, v in zip(weights, vals))
+        if best is None or score < best[0]:
+            best = (score, cand, vals)
+    return {"candidate": best[1], "objective_values": best[2], "scalarized": best[0],
+            "note": "Weighted-sum only explores convex hull of Pareto front; U."}
+
+
+def epsilon_constraint(
+    primary,
+    secondary,
+    epsilon: float,
+    candidates: list,
+    secondary_tolerance: float = 1e-9,
+) -> dict:
+    """Epsilon-constraint: minimize primary s.t. secondary <= epsilon.
+
+    Returns best feasible candidate or None. Discrete candidates; U.
+    """
+    best = None
+    for cand in candidates:
+        s = secondary(cand)
+        if s <= epsilon + secondary_tolerance:
+            p = primary(cand)
+            if best is None or p < best[0]:
+                best = (p, cand, s)
+    if best is None:
+        return {"feasible": False, "candidate": None}
+    return {"feasible": True, "candidate": best[1], "primary": best[0], "secondary": best[2]}
