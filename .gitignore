@@ -9,5 +9,18 @@ node_modules/
 .env
 .env.*
 !.env.example
-/data/hanoi-terraprinter.com.obj
-/data/hanoi-terraprinter.com.stl
+/backend/python/data/hanoi-terraprinter.com.obj
+/backend/python/data/hanoi-terraprinter.com.stl
+
+# Local AI-agent tooling and AI-coordination docs (kept on disk, not tracked)
+.agents/
+.omnigent/
+AGENTS.md
+QWEN.md
+.github/copilot-instructions.md
+docs/project-guide/AGENTS.md
+docs/project-guide/AI_TASK_BOARD.md
+docs/project-guide/22_PROMPTS_PHOI_HOP_AI.md
+docs/project-guide/KE_HOACH_PHOI_HOP_AI_THEO_NHIP.md
+docs/project-guide/backup_registries.md
+docs/project-guide/backup_tools.md

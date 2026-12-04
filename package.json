@@ -2,8 +2,8 @@
   "name": "hanoi-city-os",
   "private": true,
   "workspaces": [
-    "apps/web",
-    "services/api"
+    "frontend/web",
+    "backend/api"
   ],
   "engines": {
     "node": ">=24"

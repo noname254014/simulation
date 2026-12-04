@@ -42,11 +42,11 @@ const env = {
 const tsxCli = path.join(root, "node_modules", "tsx", "dist", "cli.mjs");
 const viteCli = path.join(root, "node_modules", "vite", "bin", "vite.js");
 const commands = [
-  [process.env.PYTHON ?? "python", ["-B", "server.py"]],
-  [process.execPath, [tsxCli, "watch", "services/api/src/index.ts"]],
+  [process.env.PYTHON ?? "python", ["-B", "backend/python/server.py"]],
+  [process.execPath, [tsxCli, "watch", "backend/api/src/index.ts"]],
   [
     process.execPath,
-    [viteCli, "apps/web", "--config", "apps/web/vite.config.ts", "--host", "127.0.0.1"],
+    [viteCli, "frontend/web", "--config", "frontend/web/vite.config.ts", "--host", "127.0.0.1"],
   ],
 ];
 

@@ -6,9 +6,10 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[1]
-INVENTORY_PATH = ROOT / "data" / "source_inventory.json"
-MARKDOWN_PATH = ROOT / "docs" / "spec" / "data" / "source-inventory.md"
+SIMULATOR_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[3]
+INVENTORY_PATH = SIMULATOR_ROOT / "data" / "source_inventory.json"
+MARKDOWN_PATH = REPO_ROOT / "docs" / "spec" / "data" / "source-inventory.md"
 UNVERIFIED = "U / VERIFY-BEFORE-USE"
 REQUIRED_FIELDS = (
     "source_candidate",

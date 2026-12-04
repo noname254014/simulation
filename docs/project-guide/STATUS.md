@@ -28,6 +28,7 @@ Chạy tại repository root:
 ```powershell
 npm run build
 npm test
+cd backend/python
 python -m unittest tests.test_auth_database tests.test_simulator tests.test_hydrology tests.test_impact tests.test_server tests.test_source_inventory tests.test_internal_simulator -v
 ```
 
