@@ -335,8 +335,8 @@ export function Globe3DPage() {
 
     let raf = 0;
     const clock = new THREE.Clock();
-    const animate = () => {
-      raf = requestAnimationFrame(animate);
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
       clock.getDelta();
       controls.update();
 
@@ -372,7 +372,7 @@ export function Globe3DPage() {
       }
       renderer.render(scene, camera);
     };
-    animate();
+    tick();
 
     const onResize = () => {
       camera.aspect = mount.clientWidth / mount.clientHeight;

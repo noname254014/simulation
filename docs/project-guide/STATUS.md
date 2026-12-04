@@ -1,40 +1,40 @@
 # STATUS — Trạng thái dự án
 
 - Cập nhật lần cuối: 2026-12-04
-- Phạm vi hiện tại: local full-stack prototype Hanoi City OS; dùng MongoDB local và dữ liệu mô phỏng tổng hợp.
-- Quyết định công nghệ mới: `DEC-003` trong `DECISIONS.md`; thay stack Python/SQLite làm ứng dụng chính bằng Express/Vite, giữ Python làm simulator nội bộ.
+- Phạm vi hiện tại: local full-stack prototype Hanoi City OS; MongoDB local + dữ liệu mô phỏng tổng hợp; 33 module phân tích toán–lý; viewer 3-D minh họa; WebSocket + Redis tùy chọn.
+- Quyết định công nghệ: `DEC-003` trong `DECISIONS.md`; Express/Vite làm ứng dụng chính, Python làm simulator + thư viện phân tích nội bộ.
 
 ## Đã triển khai
 
-- Workspace npm với Express 5/TypeScript API, Vite/React/TypeScript SPA, React Router, AuthContext và Redux Toolkit/RTK Query; không sử dụng Docker.
-- MongoDB/Mongoose models: `User`, `AuthSession`, `Scenario`, `SimulationRun`, `AuditEvent`; các quan hệ dùng ObjectId references và được kiểm qua integration test.
-- Đăng ký/đăng nhập/đăng xuất với cookie HttpOnly, phiên opaque lưu hash + TTL trong MongoDB, CSRF same-origin, rate limit, RFC 9457 error handler và RBAC `viewer`/`analyst`/`admin`.
-- Các màn hình: đăng nhập, đăng ký, dashboard, network/basin, scenarios, tạo/sửa/chi tiết kịch bản, lịch sử/chi tiết lượt chạy và admin users/audit; shell có bố cục responsive.
-- Express kết nối simulator Python qua loopback/token nội bộ; Python vẫn thực thi CTM, SCS-CN, Flood-lite, IDF alternating-block, bơm/hysteresis, IMP coupling, replay và đối chiếu kết quả.
-- `docs/API.md` mô tả REST API, trạng thái, phân quyền và quan hệ collection. Hướng dẫn chạy tại `HANDOFF.md`.
+- Workspace npm: Express 5/TypeScript API, Vite/React 19/TypeScript SPA, React Router, AuthContext, RTK Query; không Docker.
+- MongoDB/Mongoose: `User`, `AuthSession`, `Scenario`, `SimulationRun`, `AuditEvent`; phiên opaque hash + TTL, cookie HttpOnly, CSRF, RBAC 3 vai trò, rate limit, problem+json, audit log.
+- Web: 12 màn hình — auth, dashboard, network/basin, scenarios (list/editor/detail), runs (list/detail/replay/compare), **phân tích 33 module**, **viewer 3-D `/globe3d`**, admin; dark theme + anime.js (reduced-motion aware), responsive.
+- Python engine: CTM, SCS-CN, Flood-lite, IDF alternating-block, bơm/hysteresis, IMP coupling, multirate-coupled 2-chiều, replay/hash, ~30 module phân tích (xem `docs/PROGRESS.md`).
+- API mở rộng: `POST /api/v1/analysis` (33 module whitelist), `GET /api/v1/assets/hanoi-terrain.stl`, WebSocket `/ws` broadcast run events, Redis tùy chọn (`REDIS_URL`) cho fan-out đa instance.
+- `docs/API.md` mô tả REST API; `docs/OPERATIONS.md` mô tả vận hành; `HANDOFF.md` là bản đồ mã nguồn.
 
 ## Giới hạn và việc chưa hoàn tất
 
-- **Không tuyên bố hoàn tất P0–P13, City OS MVP, production hardening, hoặc xác minh dữ liệu thật.** Prototype chạy bằng mạng/lưu vực tổng hợp; các tham số đánh dấu U/placeholder trong `MATH_AND_PHYSICS.md` và `02_MATH_AND_PHYSICS.md` vẫn cần hiệu chuẩn/xác minh trước khi dùng cho vận hành.
-- Redis chưa tích hợp: Redis không chạy trong môi trường; phiên đăng nhập được lưu trong MongoDB với TTL. Docker bị loại khỏi giải pháp theo yêu cầu.
-- Chưa có triển khai production, TLS/reverse proxy, schema migration/backup policy, email verification/password reset, WebSocket, nhiều dịch vụ City OS hay dữ liệu giao thông/thủy văn Hà Nội đã xác minh.
-- Model viewer OBJ/STL có trong prototype web cũ chưa được chuyển thành màn hình của SPA mới. UI hiện tại tập trung vào kịch bản/mô phỏng API.
-- Phiên bản Python/SQLite cũ vẫn tồn tại để bảo toàn kiểm thử và khả năng chạy độc lập; `npm run dev` khởi động Python ở simulator-only, không phục vụ API prototype cũ.
+- **Không tuyên bố hoàn tất P0–P13, City OS MVP, production hardening, hoặc xác minh dữ liệu thật.** Mọi đầu vào/ tham số không kiểm chứng giữ nhãn U.
+- Chưa có: TLS/reverse proxy, deploy production, migration/backup tự động, email verification/password reset, sector-pack modules đầy đủ (mới có khung SPF-lite), shield synthesis liên tục, SI chứng minh toàn cục.
+- Viewer 3-D là minh họa trên terrain trang trí, chưa georeference; file STL không nằm trong Git (bản quyền).
+- SPA chưa consume WebSocket `/ws` (endpoint sẵn sàng).
+- Phiên bản Python/SQLite cũ vẫn chạy độc lập qua `python backend/python/server.py`.
 
 ## Bằng chứng kiểm tra
 
-Chạy tại repository root:
-
 ```powershell
 npm run build
+npm run typecheck
 npm test
 cd backend/python
-python -m unittest tests.test_auth_database tests.test_simulator tests.test_hydrology tests.test_impact tests.test_server tests.test_source_inventory tests.test_internal_simulator -v
+python -m unittest discover -s tests -p "test_*.py"
 ```
 
-- `npm run build`: pass cho API và SPA; `npm test`: 1 integration suite pass trên MongoDB.
-- Python suite: 59 tests pass, gồm auth prototype, CTM, SCS-CN/Flood-lite, IMP, legacy HTTP, source inventory và simulator internal API.
-- Smoke test local: `/api/v1/health` trả `database=connected`, `simulator=ok`; đăng ký/đăng nhập, lưu kịch bản, chạy mô phỏng Python, hiển thị kết quả và replay hash khớp.
-- Browser responsive check tại 360, 768, 1280 px: không tràn ngang; deep link chi tiết lượt chạy được xác nhận sau khi sửa trạng thái khôi phục AuthContext.
+- `npm run build` / `typecheck`: pass cho API và SPA.
+- `npm test`: integration suite pass trên MongoDB (DB `*_test` ngẫu nhiên).
+- Python suite: **211 tests pass** (auth, simulator, hydrology, impact, server, source inventory, internal API, analysis + các batch module toán–lý với golden values).
+- Smoke test local trước đó: `/api/v1/health` → `database=connected, simulator=ok`; WS end-to-end nhận `run.started/completed`.
+- Browser check responsive 360/768/1280 px đã thực hiện ở các phiên trước; theme mới cần kiểm tra trực quan lại.
 
-Test API dùng database MongoDB ngẫu nhiên có hậu tố `_test`; không xóa database ứng dụng local.
+Test API dùng database MongoDB ngẫu nhiên hậu tố `_test`; không xóa database ứng dụng.

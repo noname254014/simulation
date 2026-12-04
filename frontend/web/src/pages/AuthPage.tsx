@@ -14,7 +14,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const artRef = useRef<HTMLElement>(null);
-  const formRef = useRef<HTMLElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
   const orbRefs = useRef<(HTMLSpanElement | null)[]>([]);
 
   useEffect(() => {
