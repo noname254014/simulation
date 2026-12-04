@@ -30,7 +30,7 @@ export function AdminPage() {
   return (
     <>
       <PageHeading
-        eyebrow="RBAC · ADMIN"
+        eyebrow="QUẢN TRỊ HỆ THỐNG"
         title="Quản trị người dùng"
         description="Phân quyền xem, tạo kịch bản và quản lý hệ thống. Tài khoản không thể tự nâng quyền."
       />

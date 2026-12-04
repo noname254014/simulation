@@ -16,7 +16,7 @@ export function DashboardPage() {
   return (
     <>
       <PageHeading
-        eyebrow="ĐIỀU HÀNH · TỔNG QUAN"
+        eyebrow="TỔNG QUAN ĐIỀU HÀNH"
         title="Phòng thí nghiệm đô thị"
         description="Theo dõi các kịch bản giao thông và ngập trên mạng mô phỏng tổng hợp."
         action={

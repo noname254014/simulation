@@ -44,7 +44,6 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   return (
     <main className="auth-page">
       <section className="auth-art" ref={artRef}>
-        <div className="auth-art-grid" />
         <span
           className="auth-orb auth-orb-1"
           data-no-animate
@@ -68,19 +67,19 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           </div>
         </div>
         <div className="auth-art-copy">
-          <div className="eyebrow eyebrow-light">CITY SYSTEMS · MODEL LAB</div>
+          <div className="eyebrow eyebrow-light">HỆ THỐNG ĐÔ THỊ</div>
           <h1>Hiểu thành phố.<br />Thử nghiệm an toàn.</h1>
           <p>
             Mô phỏng giao thông và thủy văn trên dữ liệu tổng hợp, có thể lặp lại và
             kiểm tra cân bằng.
           </p>
           <div className="auth-art-metrics">
-            <span><strong>05 s</strong><small>BƯỚC CTM</small></span>
-            <span><strong>03</strong><small>Ô LƯU VỰC</small></span>
-            <span><strong>100%</strong><small>DEMO TỔNG HỢP</small></span>
+            <span><strong>05 s</strong><small>Bước CTM</small></span>
+            <span><strong>03</strong><small>Ô lưu vực</small></span>
+            <span><strong>33</strong><small>Module phân tích</small></span>
           </div>
         </div>
-        <div className="auth-art-footer">LOCAL ENVIRONMENT · NOT FOR REAL-WORLD OPERATIONS</div>
+        <div className="auth-art-footer">Môi trường cục bộ — không dùng cho vận hành thực tế</div>
       </section>
       <section className="auth-form-side">
         <div className="auth-form-wrap" ref={formRef}>
