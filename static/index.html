@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#142b26">
+    <meta name="description" content="Mô phỏng giao thông và thủy văn trên mô hình địa hình 3D Hà Nội.">
+    <title>Hanoi City OS — Mô phỏng Hà Nội 3D</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
+    <div class="app-shell studio-app-shell">
+      <aside class="workspace-sidebar" aria-label="Điều hướng workspace">
+        <a class="workspace-brand" href="/" aria-label="Hanoi City OS, trang chủ">
+          <span class="brand-mark" aria-hidden="true">H</span>
+          <span class="workspace-brand-copy">
+            <strong>HANOI CITY OS</strong>
+            <small>URBAN SYSTEMS LAB</small>
+          </span>
+        </a>
+        <p class="workspace-sidebar-label">WORKSPACE</p>
+        <nav class="workspace-nav" aria-label="Khu vực workspace">
+          <a class="workspace-nav-link" href="#simulation" aria-label="Mô phỏng">
+            <span class="workspace-nav-index" aria-hidden="true">01</span><span>Mô phỏng</span>
+          </a>
+          <a class="workspace-nav-link" href="#city-model" aria-label="Mô hình 3D">
+            <span class="workspace-nav-index" aria-hidden="true">02</span><span>Mô hình 3D</span>
+          </a>
+          <a class="workspace-nav-link" href="#scenario-title" aria-label="Thiết lập kịch bản">
+            <span class="workspace-nav-index" aria-hidden="true">03</span><span>Kịch bản</span>
+          </a>
+          <a class="workspace-nav-link" href="#report" aria-label="Kết quả mô phỏng">
+            <span class="workspace-nav-index" aria-hidden="true">04</span><span>Kết quả</span>
+          </a>
+        </nav>
+        <div class="workspace-sidebar-status">
+          <span class="workspace-status-dot" aria-hidden="true"></span>
+          <span><strong>LOCAL DEMO</strong><small>Dữ liệu tổng hợp</small></span>
+        </div>
+      </aside>
+      <main class="main-content studio-main" id="main-content">
+        <header class="topbar studio-topbar">
+          <div class="studio-context">
+            <span>HANOI CITY OS <span aria-hidden="true">/</span> WORKSPACE</span>
+            <strong>Điều hành mô phỏng</strong>
+          </div>
+          <div class="studio-topbar-actions">
+            <span class="api-status">
+              <span class="system-dot is-checking" id="service-indicator" aria-hidden="true"></span>
+              <span id="service-status" role="status" aria-live="polite">Đang kiểm tra API…</span>
+            </span>
+            <span class="env-tag">LOCAL DEMO</span>
+            <a class="button button-quiet report-link" href="#report">Kết quả</a>
+            <button class="button button-quiet" id="download-report" type="button" aria-label="Tải báo cáo" disabled>
+              <span aria-hidden="true">↓</span><span class="button-label">Tải báo cáo</span>
+            </button>
+            <button class="button button-quiet" id="sign-out" type="button">Đăng xuất</button>
+          </div>
+        </header>
+
+        <section class="city-studio" id="simulation" aria-label="Mô phỏng Hà Nội 3D">
+          <section class="studio-viewer" id="city-model" aria-labelledby="city-model-title">
+            <div class="city-model-stage" id="city-model-stage">
+              <canvas id="city-model-canvas" tabindex="0" role="img"
+                aria-label="Mô hình địa hình 3D Hà Nội. Kéo để xoay, cuộn để phóng to."></canvas>
+              <div class="city-model-empty" id="city-model-empty">
+                <span class="city-model-empty-mark" aria-hidden="true">⌁</span>
+                <strong>Đang nạp mô hình Hà Nội…</strong>
+                <span>Mô hình STL trong thư mục data sẽ tự mở khi trang sẵn sàng.</span>
+              </div>
+              <div class="viewer-heading">
+                <p class="eyebrow">DIGITAL TWIN · TERRAIN VIEW</p>
+                <h1 id="city-model-title">Hà Nội · mô hình địa hình 3D</h1>
+                <p>Kéo để xoay · cuộn để phóng to · kéo-thả OBJ/STL để thay mô hình</p>
+              </div>
+              <div class="viewer-actions">
+                <label class="button button-glass model-file-button" for="city-model-file">
+                  <span aria-hidden="true">↑</span> Mở mô hình khác
+                </label>
+                <input class="visually-hidden" id="city-model-file" type="file"
+                  accept=".obj,.stl,model/obj,model/stl" aria-describedby="city-model-file-help">
+                <button class="button button-glass" id="city-camera-reset" type="button" disabled>
+                  Đặt lại góc nhìn
+                </button>
+              </div>
+              <div class="city-model-hud">
+                <span id="city-model-view-status">Đang khởi tạo WebGL…</span>
+                <span id="city-model-fps">FPS —</span>
+              </div>
+              <span class="city-model-load-chip" id="city-model-load-chip" hidden></span>
+              <div class="simulation-playback" aria-labelledby="city-playback-title">
+                <div class="playback-heading">
+                  <div>
+                    <p class="eyebrow">SIMULATION REPLAY</p>
+                    <h2 id="city-playback-title">Diễn biến mô phỏng</h2>
+                  </div>
+                  <span class="playback-state" id="city-playback-state">Chưa có lượt chạy</span>
+                </div>
+                <div class="playback-controls">
+                  <button class="button button-secondary playback-button" id="city-playback-toggle"
+                    type="button" disabled aria-label="Phát lại mô phỏng">▶ Phát</button>
+                  <label class="visually-hidden" for="city-playback-time">Thời điểm phát lại</label>
+                  <input id="city-playback-time" type="range" min="0" max="0" value="0" step="1" disabled>
+                  <output id="city-playback-minute" for="city-playback-time">— / — phút</output>
+                </div>
+                <div class="playback-readouts">
+                  <span><small>Tải mạng cơ sở</small><strong id="city-playback-vehicles">— PCU</strong></span>
+                  <span><small>Phương án</small><strong id="city-playback-alternative">— PCU</strong></span>
+                  <span><small>Độ sâu ô mẫu</small><strong id="city-playback-depth">— m</strong></span>
+                </div>
+                <p class="city-playback-note" id="city-playback-note">
+                  Chạy kịch bản để nạp chuỗi kết quả rồi phát theo thời gian.
+                </p>
+              </div>
+              <div class="viewer-caveat">
+                <strong>Demo tổng hợp</strong>
+                <span>Màu 3D thể hiện tải toàn mạng, chưa định vị ùn tắc/ngập lên địa hình Hà Nội.</span>
+              </div>
+            </div>
+            <div class="viewer-status-row">
+              <span id="city-model-status" role="status" aria-live="polite">Đang khởi tạo bộ dựng hình…</span>
+              <progress class="city-model-progress" id="city-model-progress" max="100" value="0"
+                aria-label="Tiến độ nạp mô hình" hidden></progress>
+              <span class="city-model-file-help" id="city-model-file-help">
+                Tệp thay thế chỉ đọc trong trình duyệt. Dữ liệu mẫu © OpenStreetMap contributors (ODbL), Copernicus DEM GLO-30 © DLR/Airbus.
+              </span>
+            </div>
+          </section>
+
+          <aside class="studio-controls" aria-labelledby="scenario-title">
+            <div class="studio-controls-heading">
+              <p class="eyebrow">SCENARIO BUILDER · LOCAL RESEARCH</p>
+              <h2 id="scenario-title">Tham số mô phỏng</h2>
+              <p>Điều chỉnh kịch bản rồi chạy để phát diễn biến trên mô hình 3D.</p>
+            </div>
+            <form id="scenario-form">
+              <div class="scenario-fields">
+                <div class="field-pair">
+                  <label class="field-control" for="duration">
+                    <span>Thời lượng <small>phút</small></span>
+                    <input id="duration" name="duration_minutes" type="number" min="5" max="120" step="1" value="30" required>
+                  </label>
+                  <label class="field-control" for="seed">
+                    <span>Seed tái lập</span>
+                    <input id="seed" name="seed" type="number" min="0" max="2147483647" step="1" value="2026" required>
+                  </label>
+                </div>
+
+                <label class="field-control" for="demand">
+                  <span>Nhu cầu đầu vào <small>PCU/giờ</small></span>
+                  <input id="demand" name="demand_pcu_per_hour" type="number" min="0" max="5000" step="50" value="2400" required>
+                </label>
+
+                <div class="field-pair">
+                  <label class="field-control" for="rainfall">
+                    <span>Cường độ mưa <small>mm/giờ</small></span>
+                    <input id="rainfall" name="rainfall_intensity_mm_per_hour" type="number" min="0" max="500" step="5" value="60" required>
+                  </label>
+                  <label class="field-control" for="curve-number">
+                    <span>Curve Number <small>CN II · 30–100</small></span>
+                    <input id="curve-number" name="curve_number" type="number" min="30" max="100" step="1" value="90" required>
+                  </label>
+                </div>
+
+                <label class="field-control" for="closure">
+                  <span>Sự cố đường</span>
+                  <select id="closure" name="closed_link_id">
+                    <option value="">Không đóng đường</option>
+                    <option value="edge-01">Đóng đoạn mô phỏng 01</option>
+                    <option value="edge-02">Đóng đoạn mô phỏng 02</option>
+                    <option value="edge-03">Đóng đoạn mô phỏng 03</option>
+                    <option value="edge-04">Đóng đoạn mô phỏng 04</option>
+                  </select>
+                </label>
+
+                <div class="intervention-box">
+                  <div class="intervention-heading">
+                    <span class="switch-icon" aria-hidden="true">↗</span>
+                    <div><strong>Phương án thay thế</strong><small>Giảm nhu cầu đầu vào</small></div>
+                  </div>
+                  <label class="field-label" for="reduction">Mức giảm <span>tối đa 30%</span></label>
+                  <div class="range-line">
+                    <input id="reduction" name="demand_reduction_percent" type="range" min="0" max="30" step="5" value="15">
+                    <output id="reduction-value" for="reduction">15%</output>
+                  </div>
+                </div>
+              </div>
+
+              <details class="advanced-settings" open>
+                <summary><span>Tuỳ chỉnh chuyên sâu</span><small>Mưa · ghép mô hình · bơm</small></summary>
+                <div class="advanced-fields">
+                  <label class="field-control" for="rainfall-profile">
+                    <span>Phân bố trận mưa</span>
+                    <select id="rainfall-profile" name="rainfall_profile">
+                      <option value="uniform">Đồng nhất theo thời gian</option>
+                      <option value="idf_alternating_block">IDF · khối luân phiên</option>
+                    </select>
+                  </label>
+                  <p class="field-help" id="rainfall-profile-help">
+                    Mưa đồng nhất giữ cường độ ở trường bên trên trong toàn lượt chạy.
+                  </p>
+                  <fieldset class="idf-fields" id="idf-fields" hidden>
+                    <legend>Thông số IDF</legend>
+                    <div class="field-pair">
+                      <label class="field-control" for="idf-a">
+                        <span>Hệ số a</span>
+                        <input id="idf-a" type="number" min="0.001" step="any" value="1500">
+                      </label>
+                      <label class="field-control" for="idf-b">
+                        <span>Hệ số b</span>
+                        <input id="idf-b" type="number" min="0" step="any" value="15">
+                      </label>
+                    </div>
+                    <div class="field-pair">
+                      <label class="field-control" for="idf-c">
+                        <span>Số mũ c</span>
+                        <input id="idf-c" type="number" min="0.001" step="any" value="0.75">
+                      </label>
+                      <label class="field-control" for="idf-block">
+                        <span>Độ dài khối <small>phút</small></span>
+                        <input id="idf-block" type="number" min="1" max="120" step="1" value="10">
+                      </label>
+                    </div>
+                    <p class="field-help">Độ dài khối phải chia hết thời lượng mô phỏng. Thông số IDF hiện là giá trị demo, chưa hiệu chuẩn Hà Nội.</p>
+                  </fieldset>
+
+                  <label class="toggle-row" for="couple-flood">
+                    <span><strong>Ghép ngập vào giao thông</strong><small>Giảm năng lực đường theo độ sâu proxy.</small></span>
+                    <input id="couple-flood" type="checkbox">
+                  </label>
+                  <label class="field-control" for="edge-depth-mode">
+                    <span>Quy tắc độ sâu ô → đường</span>
+                    <select id="edge-depth-mode" name="edge_depth_mode">
+                      <option value="max">Bất lợi nhất · max</option>
+                      <option value="length_weighted">Trung bình theo chiều dài</option>
+                    </select>
+                  </label>
+                  <label class="toggle-row" for="enable-pumps">
+                    <span><strong>Bật bơm tổng hợp</strong><small>Hysteresis và công suất giả định.</small></span>
+                    <input id="enable-pumps" type="checkbox">
+                  </label>
+                  <p class="field-help">Các ngưỡng tác động và ánh xạ ô–đường chưa được kiểm định thực địa.</p>
+                </div>
+              </details>
+
+              <div class="scenario-actions">
+                <button class="button button-primary run-button" id="run-button" type="submit">
+                  <span aria-hidden="true">▶</span> Chạy mô phỏng
+                </button>
+                <button class="button button-secondary run-button" id="replay-button" type="button" disabled>
+                  <span aria-hidden="true">⟳</span> Chạy lại cùng seed
+                </button>
+                <p class="form-error" id="form-error" role="alert" hidden></p>
+              </div>
+            </form>
+            <details class="city-model-help">
+              <summary>Điều khiển & giới hạn mô hình</summary>
+              <ul>
+                <li>Kéo để xoay, cuộn để zoom; phím mũi tên xoay khi vùng 3D được focus.</li>
+                <li>Địa hình được khuếch đại chiều cao 2,2×; màu là tải PCU toàn mạng, không phải bản đồ nhiệt theo phố.</li>
+                <li>Lưu vực Flood-lite chưa ánh xạ tọa độ lên địa hình; không hiển thị như lớp ngập địa lý.</li>
+              </ul>
+            </details>
+          </aside>
+        </section>
+
+        <section class="results-section" id="report" aria-labelledby="results-title">
+          <div class="section-title">
+            <div><p class="eyebrow">RUN ANALYTICS</p><h2 id="results-title">Kết quả mô phỏng</h2></div>
+            <div class="run-meta" id="run-meta">Chưa chạy mô phỏng</div>
+          </div>
+          <div class="empty-state" id="empty-state">
+            <div class="empty-icon" aria-hidden="true">⌁</div>
+            <strong>Chưa có kết quả</strong>
+            <span>Thiết lập kịch bản rồi chọn “Chạy mô phỏng” để xem KPI.</span>
+          </div>
+          <div id="results" hidden>
+            <div class="kpi-grid" id="kpi-grid"></div>
+            <div class="detail-grid">
+              <section class="panel chart-panel">
+                <div class="panel-heading"><div><p class="eyebrow">TIME SERIES</p><h3>Phương tiện trong mạng</h3></div><span class="unit-label">PCU</span></div>
+                <canvas id="traffic-chart" height="210" aria-label="Biểu đồ phương tiện trong mạng theo thời gian"></canvas>
+                <p class="chart-legend"><i class="chart-dot baseline"></i> Cơ sở <i class="chart-dot alternative"></i> Phương án</p>
+              </section>
+              <section class="panel link-panel">
+                <div class="panel-heading"><div><p class="eyebrow">LINK STATUS</p><h3>Chi tiết từng đoạn</h3></div></div>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Đoạn đường</th><th>Tốc độ</th><th>Ùn tắc</th><th>Trạng thái</th></tr></thead>
+                    <tbody id="link-table"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+            <section class="panel flood-panel" aria-labelledby="flood-title">
+              <div class="panel-heading">
+                <div><p class="eyebrow">HYDROLOGY · FLOOD-LITE</p><h3 id="flood-title">Runoff và lưu trữ nước mặt</h3></div>
+                <span class="unit-label">Δt = 60 s · SCS-CN + D8</span>
+              </div>
+              <p class="flood-caveat" id="flood-caveat"></p>
+              <div class="hydro-kpi-grid" id="hydro-kpi-grid"></div>
+              <div class="detail-grid hydro-detail-grid">
+                <section class="hydro-chart-wrap">
+                  <div class="panel-heading"><div><p class="eyebrow">WATER DEPTH</p><h3>Độ sâu theo thời gian</h3></div><span class="unit-label">m</span></div>
+                  <canvas id="water-chart" height="210" aria-label="Biểu đồ độ sâu nước trung bình theo ba ô thủy văn"></canvas>
+                  <p class="chart-legend"><i class="chart-dot hydro-one"></i> Ô 01 <i class="chart-dot hydro-two"></i> Ô 02 <i class="chart-dot hydro-three"></i> Ô 03</p>
+                </section>
+                <section class="hydro-table-wrap">
+                  <div class="panel-heading"><div><p class="eyebrow">CELL SUMMARY</p><h3>Độ sâu theo ô mẫu</h3></div></div>
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th>Ô thủy văn</th><th>Đỉnh (m)</th><th>Cuối lượt (m)</th></tr></thead>
+                      <tbody id="hydro-table"></tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+              <p class="validity-note" id="hydro-validity"></p>
+            </section>
+            <div class="run-footer">
+              <div><span class="manifest-label">RUN ID</span><code id="run-id"></code></div>
+              <div><span class="manifest-label">OUTPUT SHA-256</span><code id="output-hash"></code></div>
+              <div><span class="manifest-label">DATASET SHA-256</span><code id="dataset-hash"></code></div>
+            </div>
+          </div>
+          <p class="replay-status" id="replay-status" aria-live="polite"></p>
+        </section>
+
+        <footer class="page-footer">
+          <span>HCOS · LOCAL RESEARCH PROTOTYPE</span>
+          <span>CTM · Δt = 5 s · Mạng tổng hợp · Chưa hiệu chuẩn</span>
+        </footer>
+      </main>
+    </div>
+  </body>
+</html>

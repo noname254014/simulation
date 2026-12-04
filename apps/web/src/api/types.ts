@@ -1,0 +1,129 @@
+export type UserRole = "viewer" | "analyst" | "admin";
+
+export interface AppUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  createdAt: string;
+}
+
+export interface IdpParameters {
+  a: number;
+  b: number;
+  c: number;
+  block_minutes: number;
+}
+
+export interface ScenarioInput {
+  seed: number;
+  duration_minutes: number;
+  demand_pcu_per_hour: number;
+  closed_link_id: string | null;
+  demand_reduction_percent: number;
+  rainfall_intensity_mm_per_hour: number;
+  curve_number: number;
+  rainfall_profile: "uniform" | "idf_alternating_block";
+  idf_parameters: IdpParameters | null;
+  couple_flood_to_traffic: boolean;
+  edge_depth_mode: "max" | "length_weighted";
+  enable_pumps: boolean;
+}
+
+export interface Scenario {
+  id: string;
+  name: string;
+  description: string;
+  ownerId: string;
+  inputs: ScenarioInput;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrafficPoint {
+  minute: number;
+  vehicles_in_network: number;
+  origin_queue_pcu: number;
+  average_speed_kmh: number;
+}
+
+export interface TrafficMetrics {
+  total_system_time_pcu_hours: number;
+  delay_pcu_hours: number;
+  average_speed_kmh: number;
+  entered_pcu: number;
+  exited_pcu: number;
+  remaining_pcu: number;
+  mass_balance_error_pcu: number;
+  [key: string]: number;
+}
+
+export interface TrafficResult {
+  metrics: TrafficMetrics;
+  series: TrafficPoint[];
+  output_sha256: string;
+  validity: { status: string; message: string };
+}
+
+export interface FloodPoint {
+  minute: number;
+  rainfall_depth_mm: number;
+  runoff_volume_m3: number;
+  storage_volume_m3: number;
+  max_depth_m: number;
+  depths_m: number[];
+}
+
+export interface EngineResult {
+  run_id: string;
+  scenario: ScenarioInput;
+  baseline: TrafficResult;
+  alternative: TrafficResult | null;
+  flood_lite: {
+    max_depth_m: number;
+    cumulative_runoff_volume_m3: number;
+    cumulative_pumped_volume_m3: number;
+    mass_balance_error_m3: number;
+    series: FloodPoint[];
+    validity: { status: string; message: string };
+  };
+  intervention: { type: string; value_percent: number; description: string };
+  impact?: Record<string, unknown>;
+}
+
+export interface SimulationRun {
+  id: string;
+  scenarioId: string;
+  scenarioSnapshot: ScenarioInput;
+  result: EngineResult;
+  createdAt: string;
+}
+
+export interface NetworkData {
+  dataset_id: string;
+  dataset_sha256: string;
+  description: string;
+  links: Array<{
+    id: string;
+    name: string;
+    length_m: number;
+    lanes: number;
+    capacity_pcu_per_hour_per_lane: number;
+    free_speed_mps: number;
+  }>;
+  nodes: Array<{ id: string; type: string }>;
+}
+
+export interface BasinData {
+  basin_id: string;
+  description?: string;
+  cells: Array<{ id: string; area_m2: number; downstream?: string | null }>;
+}
+
+export interface ProblemResponse {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  code: string;
+}
