@@ -36,6 +36,12 @@ const VALID_MODULES = new Set([
   "identifiability",
   "flood_assimilation",
   "safecontrol",
+  "airquality",
+  "pump_lp",
+  "si",
+  "rgcn",
+  "sectorpack",
+  "invariant_extras",
 ]);
 
 function validateModules(value: unknown): string[] {

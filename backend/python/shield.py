@@ -236,3 +236,66 @@ def cmdp_value_iteration(
         "selected": best,
         "note": "Lagrangian CMDP on tabular MDP; approximate constraint handling. U.",
     }
+
+
+def maximal_invariant_set(
+    states: list[Any],
+    actions: list[Any],
+    transitions: dict[tuple[Any, Any], list[Any]],
+    safe_states: set[Any],
+    max_iter: int | None = None,
+) -> dict[str, Any]:
+    """Maximal controlled invariant subset of safe_states (spec 14.5, reduced).
+
+    Game-based shield synthesis on a finite transition system:
+        S_{k+1} = { s in Safe : exists a in Actions,
+                   forall s' in succ(s,a): s' in S_k }
+    Iterate to the greatest fixpoint = the largest set of states from which
+    the controller can keep the system inside Safe forever against ALL
+    possible successor outcomes (adversarial disturbance semantics, since
+    transitions[(s,a)] lists every possible next state).
+
+    This is a REAL fixpoint computation (not a heuristic), but on a finite
+    abstraction — continuous-state guarantees do not transfer. U.
+    """
+    S = set(s for s in states if s in safe_states)
+    iterations = 0
+    converged = False
+    limit = max_iter if max_iter is not None else len(states) + 2
+    while iterations < limit:
+        iterations += 1
+        new_S = set()
+        for s in S:
+            for a in actions:
+                succ = transitions.get((s, a), [])
+                if succ and all(s2 in S for s2 in succ):
+                    new_S.add(s)
+                    break
+        if new_S == S:
+            converged = True
+            break
+        S = new_S
+        if not S:
+            converged = True
+            break
+    # safe action map: for each surviving state, an action keeping successors in S
+    safe_actions = {}
+    for s in S:
+        for a in actions:
+            succ = transitions.get((s, a), [])
+            if succ and all(s2 in S for s2 in succ):
+                safe_actions[s] = a
+                break
+    return {
+        "invariant_states": sorted(S, key=str),
+        "n_invariant": len(S),
+        "n_safe": len(safe_states),
+        "iterations": iterations,
+        "converged": converged,
+        "safe_actions": {str(k): str(v) for k, v in safe_actions.items()},
+        "note": (
+            "Greatest fixpoint on finite abstraction = maximal controlled "
+            "invariant set vs all successor outcomes; continuous-space "
+            "guarantees not implied. U."
+        ),
+    }

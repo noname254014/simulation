@@ -19,6 +19,7 @@ import json
 import math
 from typing import Any
 
+import airquality
 import assignment
 import assimilation
 import cascade
@@ -38,10 +39,14 @@ import multirate
 import multirate_coupling
 import montecarlo
 import nsga2
+import optimize
 import powergrid
 import resilience
+import rgcn
+import sectorpack
 import shallowwater
 import shield
+import si
 import signals
 from simulator import NETWORK, _LINKS, run_scenario, validate_request
 
@@ -74,6 +79,12 @@ VALID_MODULES = (
     "identifiability",
     "flood_assimilation",
     "safecontrol",
+    "airquality",
+    "pump_lp",
+    "si",
+    "rgcn",
+    "sectorpack",
+    "invariant_extras",
 )
 
 MAX_MODULES = len(VALID_MODULES)
@@ -649,7 +660,34 @@ def _analysis_power_dispatch(scenario: dict[str, Any], run: dict[str, Any], para
         capacity_mwh=float(pp.get("battery_capacity_mwh", 10.0)),
         power_mw=float(pp.get("battery_power_mw", 5.0)),
     )
-    return {"economic_dispatch": dispatch, "battery_arbitrage": battery}
+    out = {"economic_dispatch": dispatch, "battery_arbitrage": battery}
+    if pp.get("wind"):
+        out["wind"] = powergrid.wind_power_fraction(float(pp.get("wind_speed", 8.0)))
+    if pp.get("pv"):
+        out["pv"] = powergrid.pv_power_kw(
+            float(pp.get("irradiance", 800.0)), float(pp.get("pv_area_m2", 1000.0))
+        )
+    if pp.get("n1"):
+        out["n1_security"] = powergrid.n1_security(
+            int(pp.get("n_bus", 4)),
+            [tuple(b) for b in pp.get("branches", [(0, 1, 0.1), (1, 2, 0.1), (2, 3, 0.1), (3, 0, 0.1), (0, 2, 0.2)])],
+            {int(k): float(v) for k, v in (pp.get("injections") or {1: -0.8, 2: 0.5, 3: 0.3}).items()},
+            [float(v) for v in pp.get("ratings", [1.0] * 5)],
+            ref=int(pp.get("ref", 0)),
+        )
+    if pp.get("opf"):
+        out["dc_opf_lp"] = powergrid.dc_opf_lp(
+            int(pp.get("n_bus", 4)),
+            [tuple(b) for b in pp.get("branches", [(0, 1, 0.1), (1, 2, 0.1), (2, 3, 0.1), (3, 0, 0.1), (0, 2, 0.2)])],
+            pp.get("opf_generators") or [
+                {"id": "g1", "bus": 1, "pmin_mw": 0, "pmax_mw": 100, "cost_per_mwh": 30},
+                {"id": "g2", "bus": 2, "pmin_mw": 0, "pmax_mw": 100, "cost_per_mwh": 55},
+            ],
+            {int(k): float(v) for k, v in (pp.get("loads") or {3: 80.0}).items()},
+            [float(v) for v in pp.get("ratings", [1.0] * 5)],
+            ref=int(pp.get("ref", 0)),
+        )
+    return out
 
 
 def _analysis_max_pressure(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
@@ -894,7 +932,142 @@ def _analysis_safecontrol(scenario: dict[str, Any], run: dict[str, Any], params:
         cost_budget=float(sp.get("cost_budget", 1.0)),
         gamma=0.9,
     )
-    return {"verified_shield": verified, "cmdp_demo": cmdp}
+    # maximal controlled invariant set on a tiny MDP (spec 14.5, fixpoint)
+    inv = shield.maximal_invariant_set(
+        states=["s0", "s1", "s2"],
+        actions=["safe", "risky"],
+        transitions={
+            ("s0", "safe"): ["s0"],
+            ("s0", "risky"): ["s1", "s2"],
+            ("s1", "safe"): ["s0"],
+            ("s1", "risky"): ["s2"],
+            ("s2", "safe"): ["s0"],
+            ("s2", "risky"): ["s2"],
+        },
+        safe_states={"s0", "s1"},
+    )
+    return {"verified_shield": verified, "cmdp_demo": cmdp, "invariant_set": inv}
+
+
+def _analysis_airquality(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    ap = params.get("airquality", {}) if isinstance(params.get("airquality"), dict) else {}
+    group = ap.get("stability_group", "D")
+    x = float(ap.get("x_m", 200.0))
+    u = float(ap.get("u", 3.0))
+    Q = float(ap.get("Q_g_s", 1.0))
+    H = float(ap.get("H_m", 0.0))
+    y = float(ap.get("y_m", 0.0))
+    out = {
+        "point_conc_ugm3": airquality.gauss_ground_conc(Q, u, x, y, H, group),
+        "sigmas": {
+            "y": airquality.brigg_urban_sigma(x, group, "y"),
+            "z": airquality.brigg_urban_sigma(x, group, "z"),
+        },
+    }
+    if ap.get("line_source"):
+        out["line_conc_ugm3"] = airquality.line_source_conc(
+            float(ap.get("q_l_gms", 1e-3)), u, x, H, group
+        )
+    if ap.get("leighton"):
+        out["leighton"] = airquality.leighton_no_no2_o3(
+            float(ap.get("nox_ppb", 40.0)),
+            float(ap.get("ox_ppb", 60.0)),
+            temp_k=float(ap.get("temp_k", 298.15)),
+        )
+    if ap.get("aqi"):
+        sub = ap.get("aqi_sub_index", "PM2.5")
+        conc = float(ap.get("aqi_concentration", 60.0))
+        out["aqi_vn"] = airquality.aqi_vn(sub, conc)
+    if ap.get("nowcast"):
+        out["nowcast"] = airquality.nowcast_pm25(
+            [float(v) for v in ap.get("hourly", [48, 52, 60, 75, 90, 85, 70, 66, 60, 58, 55, 50])]
+        )
+    out["note"] = "Urban Briggs A-D only; E-F prohibited (stability_unverified flag applies upstream). U."
+    return out
+
+
+def _analysis_pump_lp(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    pp = params.get("pump_lp", {}) if isinstance(params.get("pump_lp"), dict) else {}
+    inflow = [float(v) for v in pp.get("inflow_m3s", [0, 0, 0, 2, 8, 9, 4, 0])]
+    cost = [float(v) for v in pp.get("cost_per_m3", [1, 1, 1, 3, 3, 3, 1, 1])]
+    dt = float(pp.get("dt_s", 900))
+    v0 = float(pp.get("v0_m3", 8000))
+    vmax = float(pp.get("vmax_m3", 12000))
+    vt = float(pp.get("vtarget_m3", v0))
+    qmax = float(pp.get("qmax_m3s", 4))
+    lp = optimize.pump_ahead_lp(inflow, cost, dt, v0, vmax, vt, qmax)
+    naive = optimize.naive_threshold_pump(inflow, dt, v0, 0.8, vmax, qmax)
+    return {"lp": lp, "naive_threshold": naive}
+
+
+def _analysis_si(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    sp = params.get("si", {}) if isinstance(params.get("si"), dict) else {}
+    if sp.get("mode", "executable") == "lie":
+        return si.structural_identifiability_check(
+            output_exprs=sp.get("outputs", ["x1"]),
+            state_names=sp.get("states", ["x1"]),
+            rhs_exprs=sp.get("rhs", ["-k*x1"]),
+            param_names=sp.get("params", ["k"]),
+            order=int(sp.get("order", 3)),
+        )
+    # executable-model fallback: reuse identifiability machinery
+    return identifiability.identifiability_report(
+        sp.get("model_fn"),
+        [float(v) for v in sp.get("theta0", [1.0])],
+        [str(v) for v in sp.get("names", ["theta0"])],
+    ) if sp.get("model_fn") else {
+        "status": "need_params",
+        "note": "Provide si.mode='lie' with sympy exprs, or si.model_fn for numeric path.",
+    }
+
+
+def _analysis_rgcn(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    rp = params.get("rgcn", {}) if isinstance(params.get("rgcn"), dict) else {}
+    rng = __import__("random").Random(int(rp.get("seed", 7)))
+    n = int(rp.get("n_nodes", 6))
+    d = int(rp.get("d_in", 4))
+    dout = int(rp.get("d_out", 3))
+    X = [[round(rng.uniform(-1, 1), 4) for _ in range(d)] for _ in range(n)]
+    relations = rp.get("relations") or {
+        "flows_to": [(i, (i + 1) % n) for i in range(n)],
+        "same_basin": [(i, j) for i in range(n) for j in range(n) if i != j and (i + j) % 2 == 0],
+    }
+    Ws = [[round(rng.uniform(-0.5, 0.5), 4) for _ in range(d)] for _ in range(dout)]
+    Wr = {
+        r: [[round(rng.uniform(-0.5, 0.5), 4) for _ in range(d)] for _ in range(dout)]
+        for r in relations
+    }
+    return rgcn.rgcn_forward(X, relations, Ws, Wr, activation=rp.get("activation", "relu"))
+
+
+def _analysis_sectorpack(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    sp = params.get("sectorpack", {}) if isinstance(params.get("sectorpack"), dict) else {}
+    phi0 = {k: float(v) for k, v in (sp.get("phi0") or {"power": 1.0, "water": 0.6, "comms": 0.9, "health": 1.0}).items()}
+    edges = sp.get("edges") or [
+        {"from": "power", "to": "water", "type": "requires"},
+        {"from": "power", "to": "comms", "type": "requires"},
+        {"from": "water", "to": "health", "type": "supports", "weight": 0.5},
+        {"from": "comms", "to": "health", "type": "supports", "weight": 0.4},
+    ]
+    cascade = sectorpack.cascade_to_fixpoint(phi0, edges)
+    ladder = sectorpack.degrade_ladder_step(
+        level=int(sp.get("level", 0)),
+        median_wall_s=float(sp.get("median_wall_s", 5.0)),
+        budget_s=float(sp.get("budget_s", 6.0)),
+        spike_wall_s=float(sp.get("spike_wall_s", 7.0)),
+        steps_over_budget=int(sp.get("steps_over_budget", 0)),
+    )
+    return {"cascade": cascade, "degrade_step": ladder}
+
+
+def _analysis_invariant_extras(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    flood = run.get("flood_lite", {})
+    traffic = run.get("baseline", {})
+    return {
+        "flood_volume_balance": invariants.check_flood_volume_balance(flood),
+        "link_factors": invariants.check_link_factors(traffic.get("links", []) or []),
+        "note": "INV-08 water balance + INV-07-lite link factor bounds on stored run.",
+    }
 
 
 _MODULE_FUNCS = {
@@ -925,6 +1098,12 @@ _MODULE_FUNCS = {
     "identifiability": _analysis_identifiability,
     "flood_assimilation": _analysis_flood_assimilation,
     "safecontrol": _analysis_safecontrol,
+    "airquality": _analysis_airquality,
+    "pump_lp": _analysis_pump_lp,
+    "si": _analysis_si,
+    "rgcn": _analysis_rgcn,
+    "sectorpack": _analysis_sectorpack,
+    "invariant_extras": _analysis_invariant_extras,
 }
 
 

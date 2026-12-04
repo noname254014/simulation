@@ -175,3 +175,114 @@ def epsilon_constraint(
     if best is None:
         return {"feasible": False, "candidate": None}
     return {"feasible": True, "candidate": best[1], "primary": best[0], "secondary": best[2]}
+
+
+def pump_ahead_lp(
+    inflow_m3s: list[float],
+    cost_per_m3: list[float],
+    dt_s: float,
+    v0_m3: float,
+    vmax_m3: float,
+    vtarget_m3: float,
+    qmax_m3s: float,
+) -> dict[str, Any]:
+    """Pre-storm pump scheduling LP (spec 11.4, T).
+
+    min sum_t c_t q_t dt  s.t.  0 <= V_t <= V_max for all t,
+    V_{N-1} <= V_target,  q_t in [0, q_max],
+    V_t = V0 + sum_{s<=t} (I_s - q_s) dt.
+
+    Solved exactly with scipy linprog (HiGHS). Golden example (spec 11.4):
+    N=8, dt=900, qmax=4, Vmax=12000, V0=Vtarget=8000,
+    I=(0,0,0,2,8,9,4,0), c=(1,1,1,3,3,3,1,1) -> cost 31700,
+    V peak 11600 < Vmax.
+    """
+    import numpy as np
+    try:
+        from scipy.optimize import linprog
+    except ImportError:  # pragma: no cover
+        return {"status": "unavailable", "note": "scipy not installed."}
+
+    n = len(inflow_m3s)
+    if n == 0 or len(cost_per_m3) != n:
+        raise ValueError("inflow and cost arrays must be non-empty and equal length")
+
+    # variables q_0..q_{n-1}; V_t = V0 + dt*(cumsum(I)_t - cumsum(q)_t)
+    c = np.array(cost_per_m3) * dt_s
+    A_ub, b_ub = [], []
+    cumI = np.cumsum(inflow_m3s) * dt_s
+    for t in range(n):
+        base = v0_m3 + cumI[t]
+        # V_t = base - dt*cumq_t
+        # V_t >= 0   ->  dt*cumq_t <= base        ->  row=+dt, b=base
+        row_pos = np.zeros(n)
+        row_pos[: t + 1] = dt_s
+        A_ub.append(row_pos)
+        b_ub.append(base)
+        # V_t <= Vmax ->  -dt*cumq_t <= Vmax - base ->  row=-dt, b=Vmax-base
+        row_neg = np.zeros(n)
+        row_neg[: t + 1] = -dt_s
+        A_ub.append(row_neg)
+        b_ub.append(vmax_m3 - base)
+    # V_{n-1} <= vtarget -> base_last - dt*sum(q) <= vtarget
+    #   -> dt*sum(q) >= base_last - vtarget -> -dt*sum(q) <= vtarget - base_last
+    row = np.full(n, -dt_s)
+    A_ub.append(row)
+    b_ub.append(vtarget_m3 - (v0_m3 + cumI[-1]))
+
+    res = linprog(
+        c,
+        A_ub=np.array(A_ub),
+        b_ub=np.array(b_ub),
+        bounds=[(0.0, qmax_m3s)] * n,
+        method="highs",
+    )
+    if res.status != 0:
+        return {"status": res.message, "note": "pump LP infeasible/unbounded."}
+    q = res.x
+    volumes = [
+        v0_m3 + cumI[t] - dt_s * float(np.sum(q[: t + 1])) for t in range(n)
+    ]
+    return {
+        "status": "optimal",
+        "pump_m3s": [float(v) for v in q],
+        "volumes_m3": volumes,
+        "peak_volume_m3": max(volumes),
+        "final_volume_m3": volumes[-1],
+        "objective": float(res.fun),
+        "method": "scipy.optimize.linprog (HiGHS)",
+        "note": "Aggregate drainage LP; single reservoir; U.",
+    }
+
+
+def naive_threshold_pump(
+    inflow_m3s: list[float],
+    dt_s: float,
+    v0_m3: float,
+    threshold_frac: float,
+    vmax_m3: float,
+    qmax_m3s: float,
+) -> dict[str, Any]:
+    """Naive policy: pump at qmax only when V > threshold_frac * Vmax.
+
+    Used as baseline comparison for pump_ahead_lp (spec 11.4 example shows
+    it violates Vmax). Returns volumes and violation flag.
+    """
+    v = v0_m3
+    vols = []
+    qs = []
+    for infl in inflow_m3s:
+        if v > threshold_frac * vmax_m3:
+            q = qmax_m3s
+        else:
+            q = 0.0
+        v = v + (infl - q) * dt_s
+        vols.append(v)
+        qs.append(q)
+    return {
+        "pump_m3s": qs,
+        "volumes_m3": vols,
+        "peak_volume_m3": max(vols),
+        "violates_vmax": max(vols) > vmax_m3 + 1e-9,
+        "note": "Reactive threshold policy; may violate storage limit.",
+    }

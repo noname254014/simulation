@@ -36,6 +36,12 @@ const MODULE_LABELS: Record<AnalysisModuleName, string> = {
   identifiability: "Nhận dạng tham số",
   flood_assimilation: "EnKF→lũ (state)",
   safecontrol: "Shield verify + CMDP",
+  airquality: "Không khí Briggs/AQI",
+  pump_lp: "LP bơm trước mưa",
+  si: "Nhận dạng cấu trúc SI",
+  rgcn: "R-GCN truyền tin",
+  sectorpack: "Khung gói ngành SPF",
+  invariant_extras: "Bất biến mở rộng",
 };
 
 const ALL_MODULES = Object.keys(MODULE_LABELS) as AnalysisModuleName[];

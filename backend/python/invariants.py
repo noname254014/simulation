@@ -240,3 +240,67 @@ def check_run_extras(run: dict[str, Any]) -> dict[str, Any]:
 
     ok = all(c.get("ok", False) for c in checks.values())
     return {"ok": ok, "checks": checks, "note": "INV-lite extras; synthetic thresholds. U."}
+
+
+def check_flood_volume_balance(flood: dict[str, Any]) -> dict[str, Any]:
+    """INV-08-lite: basin water-volume balance on flood_lite output.
+
+    residual = final_storage - (cumulative_runoff - cumulative_drainage
+                - cumulative_pumped - cumulative_boundary_outflow)
+    |residual| <= tol * max(1, cumulative_runoff).
+    """
+    keys = (
+        "final_storage_volume_m3",
+        "cumulative_runoff_volume_m3",
+        "cumulative_drainage_volume_m3",
+        "cumulative_pumped_volume_m3",
+        "cumulative_boundary_outflow_m3",
+    )
+    if not all(isinstance(flood.get(k), (int, float)) for k in keys):
+        return {"ok": False, "reason": "missing flood volume fields"}
+    runoff = flood["cumulative_runoff_volume_m3"]
+    outflows = (
+        flood["cumulative_drainage_volume_m3"]
+        + flood["cumulative_pumped_volume_m3"]
+        + flood["cumulative_boundary_outflow_m3"]
+    )
+    expected = runoff - outflows
+    residual = abs(flood["final_storage_volume_m3"] - expected)
+    tol = 1e-6 * max(1.0, abs(runoff))
+    return {
+        "ok": residual <= tol,
+        "residual_m3": residual,
+        "tolerance_m3": tol,
+        "final_storage_m3": flood["final_storage_volume_m3"],
+        "expected_storage_m3": expected,
+        "note": "INV-08 on flood-lite aggregate volumes; U tolerance.",
+    }
+
+
+def check_link_factors(links: list[dict[str, Any]]) -> dict[str, Any]:
+    """INV-07-lite: link impact factors bounded and non-negative.
+
+    capacity_factor / speed_factor / clearance_* in [0, ~1+eps];
+    congestion_ratio >= 0.
+    """
+    bad = []
+    for l in links:
+        if not isinstance(l, dict):
+            continue
+        lid = l.get("id", "?")
+        for key in (
+            "capacity_factor",
+            "speed_factor",
+            "clearance_capacity_factor",
+            "clearance_speed_factor",
+            "congestion_ratio",
+        ):
+            v = l.get(key)
+            if isinstance(v, (int, float)) and (v < -1e-9 or v > 1.0 + 1e-6):
+                bad.append((lid, key, v))
+    return {
+        "ok": not bad,
+        "violations": bad[:10],
+        "n_links": len(links),
+        "note": "Factor bounds on link impact outputs; U.",
+    }

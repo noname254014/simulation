@@ -168,7 +168,13 @@ export type AnalysisModuleName =
   | "shallowwater2d"
   | "identifiability"
   | "flood_assimilation"
-  | "safecontrol";
+  | "safecontrol"
+  | "airquality"
+  | "pump_lp"
+  | "si"
+  | "rgcn"
+  | "sectorpack"
+  | "invariant_extras";
 
 export interface AnalysisResponse {
   run_id: string;
