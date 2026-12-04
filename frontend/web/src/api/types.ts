@@ -154,7 +154,16 @@ export type AnalysisModuleName =
   | "mms"
   | "stackelberg"
   | "sir"
-  | "coupled_demand";
+  | "coupled_demand"
+  | "multirate"
+  | "equilibrium"
+  | "chemistry"
+  | "assimilation"
+  | "shallowwater"
+  | "power_dispatch"
+  | "max_pressure"
+  | "viability2d"
+  | "shield";
 
 export interface AnalysisResponse {
   run_id: string;

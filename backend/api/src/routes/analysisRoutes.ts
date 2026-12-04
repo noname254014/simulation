@@ -22,6 +22,15 @@ const VALID_MODULES = new Set([
   "stackelberg",
   "sir",
   "coupled_demand",
+  "multirate",
+  "equilibrium",
+  "chemistry",
+  "assimilation",
+  "shallowwater",
+  "power_dispatch",
+  "max_pressure",
+  "viability2d",
+  "shield",
 ]);
 
 function validateModules(value: unknown): string[] {

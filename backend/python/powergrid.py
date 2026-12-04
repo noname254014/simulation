@@ -169,3 +169,86 @@ def dc_power_flow(
         "branch_names": [(u, v) for u, v, _ in branches],
         "note": "DC approx; flows in per-unit-consistent MW if x in consistent units.",
     }
+
+
+def economic_dispatch(
+    demand_mw: float,
+    generators: list[dict],
+) -> dict:
+    """Merit-order economic dispatch ignoring network constraints (§9-lite).
+
+    generators: [{"id", "pmin_mw", "pmax_mw", "cost_per_mwh"}].
+    Linear costs + single bus => greedy merit order is optimal for the
+    convex relaxation. Returns dispatch and total cost.
+    """
+    if demand_mw < 0:
+        raise ValueError("demand must be >= 0")
+    ordered = sorted(generators, key=lambda g: g["cost_per_mwh"])
+    dispatch = []
+    remaining = demand_mw
+    total_cost = 0.0
+    for g in ordered:
+        cap = max(0.0, g["pmax_mw"] - g["pmin_mw"])
+        p = min(cap, max(0.0, remaining))
+        dispatch.append(
+            {
+                "id": g["id"],
+                "p_mw": p,
+                "cost_per_mwh": g["cost_per_mwh"],
+                "marginal": remaining > 0 and p >= cap - 1e-9,
+            }
+        )
+        total_cost += (p + g["pmin_mw"]) * g["cost_per_mwh"] if p > 0 else 0.0
+        remaining -= p
+    unserved = max(0.0, remaining)
+    return {
+        "dispatch": dispatch,
+        "unserved_mw": unserved,
+        "total_cost": total_cost,
+        "feasible": unserved <= 1e-9,
+        "note": "Single-bus merit order; ignores losses/constraints/transmission. U.",
+    }
+
+
+def battery_arbitrage(
+    prices: list[float],
+    capacity_mwh: float,
+    power_mw: float,
+    eta_charge: float = 0.9,
+    eta_discharge: float = 0.9,
+    soc0: float = 0.5,
+) -> dict:
+    """Greedy battery arbitrage: charge at local minima, discharge at maxima.
+
+    prices: $/MWh per hour. Simplified threshold policy (no optimization).
+    U/synthetic.
+    """
+    if not prices:
+        raise ValueError("prices required")
+    if not (0 < eta_charge <= 1 and 0 < eta_discharge <= 1):
+        raise ValueError("efficiencies in (0,1]")
+    soc = soc0 * capacity_mwh
+    actions = []
+    for t, p in enumerate(prices):
+        # look ahead one step for simple threshold
+        nxt = prices[t + 1] if t + 1 < len(prices) else p
+        if soc < capacity_mwh - 1e-9 and p <= nxt * eta_charge * eta_discharge:
+            e = min(power_mw, (capacity_mwh - soc) / eta_charge)
+            soc += e * eta_charge
+            actions.append({"t": t, "action": "charge", "mw": e, "price": p})
+        elif soc > 1e-9 and p >= nxt / (eta_charge * eta_discharge):
+            e = min(power_mw, soc * eta_discharge)
+            soc -= e / eta_discharge
+            actions.append({"t": t, "action": "discharge", "mw": e, "price": p})
+        else:
+            actions.append({"t": t, "action": "idle", "mw": 0.0, "price": p})
+    revenue = sum(
+        a["mw"] * a["price"] * (1 if a["action"] == "discharge" else -1 / (eta_charge * eta_discharge) if a["action"] == "charge" else 0)
+        for a in actions
+    )
+    return {
+        "actions": actions,
+        "final_soc_mwh": soc,
+        "approx_net_revenue": revenue,
+        "note": "Greedy one-step-lookahead arbitrage; not optimal dispatch. U.",
+    }

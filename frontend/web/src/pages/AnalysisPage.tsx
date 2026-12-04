@@ -22,6 +22,15 @@ const MODULE_LABELS: Record<AnalysisModuleName, string> = {
   stackelberg: "Stackelberg",
   sir: "Dịch SIR",
   coupled_demand: "Metro→đường (coupled)",
+  multirate: "Đa nhịp multirate",
+  equilibrium: "Cân bằng game nâng cao",
+  chemistry: "Hóa học NO/NO₂/O₃",
+  assimilation: "Đồng hóa EnKF",
+  shallowwater: "Nước nông 1-D",
+  power_dispatch: "Kinh tế điện + pin",
+  max_pressure: "Tín hiệu max-pressure",
+  viability2d: "Viability 2-D",
+  shield: "Shield + OOD",
 };
 
 const ALL_MODULES = Object.keys(MODULE_LABELS) as AnalysisModuleName[];

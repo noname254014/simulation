@@ -144,3 +144,72 @@ def check_demand_conservation(
         "accounted": lhs,
         "abs_error": err,
     }
+
+
+def check_run_extras(run: dict[str, Any]) -> dict[str, Any]:
+    """Additional lightweight invariant checks on a full run result (§13).
+
+    Checks: series monotonic time, non-negative depths/queues, vehicle
+    conservation across the whole run, link capacity headway (flows bounded
+    by entered vehicles), and flood storage non-negativity. Each returns an
+    ok flag; overall ok = all pass.
+    """
+    checks: dict[str, Any] = {}
+
+    series = run.get("baseline", {}).get("series", [])
+    times = [p.get("minute") for p in series if isinstance(p, dict)]
+    checks["series_time_monotonic"] = {
+        "ok": all(b >= a for a, b in zip(times, times[1:])) and len(times) > 0,
+        "n_points": len(times),
+    }
+
+    bad_neg = []
+    for p in series:
+        for key in ("vehicles_in_network", "origin_queue_pcu"):
+            v = p.get(key)
+            if isinstance(v, (int, float)) and v < -1e-9:
+                bad_neg.append((p.get("minute"), key, v))
+    checks["traffic_nonnegative"] = {"ok": not bad_neg, "violations": bad_neg[:5]}
+
+    flood = run.get("flood_lite", {})
+    fseries = flood.get("series", [])
+    fneg = [
+        (p.get("minute"), k)
+        for p in fseries
+        if isinstance(p, dict)
+        for k in ("max_depth_m", "storage_volume_m3", "runoff_volume_m3")
+        if isinstance(p.get(k), (int, float)) and p[k] < -1e-9
+    ]
+    checks["flood_nonnegative"] = {"ok": not fneg, "violations": fneg[:5]}
+
+    metrics = run.get("baseline", {}).get("metrics", {})
+    entered = metrics.get("entered_pcu")
+    exited = metrics.get("exited_pcu")
+    remaining = metrics.get("remaining_pcu")
+    if all(isinstance(v, (int, float)) for v in (entered, exited, remaining)):
+        err = abs((exited + remaining) - entered)
+        checks["vehicle_conservation"] = {
+            "ok": err <= 1e-6 * max(1.0, abs(entered)),
+            "entered": entered,
+            "exited_plus_remaining": exited + remaining,
+            "abs_error": err,
+        }
+    else:
+        checks["vehicle_conservation"] = {"ok": False, "reason": "missing metrics"}
+
+    # link congestion ratio bounded
+    links = run.get("baseline", {}).get("links", []) or run.get("baseline", {}).get("link_results", [])
+    ratios = [
+        l.get("congestion_ratio")
+        for l in links
+        if isinstance(l, dict) and isinstance(l.get("congestion_ratio"), (int, float))
+    ]
+    checks["congestion_bounded"] = {
+        "ok": all(0.0 <= r <= 1.0 + 1e-9 for r in ratios) if ratios else True,
+        "n_links": len(ratios),
+        "min": min(ratios) if ratios else None,
+        "max": max(ratios) if ratios else None,
+    }
+
+    ok = all(c.get("ok", False) for c in checks.values())
+    return {"ok": ok, "checks": checks, "note": "INV-lite extras; synthetic thresholds. U."}

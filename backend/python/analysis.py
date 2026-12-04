@@ -19,17 +19,24 @@ import json
 from typing import Any
 
 import assignment
+import assimilation
 import cascade
+import chemistry
 import demand as demand_mod
+import equilibrium
 import flood2d
 import games
 import invariants
 import metro as metro_mod
 import metrics as metrics_mod
 import mms
+import multirate
 import montecarlo
 import nsga2
+import powergrid
 import resilience
+import shallowwater
+import shield
 import signals
 from simulator import NETWORK, _LINKS, run_scenario, validate_request
 
@@ -48,6 +55,15 @@ VALID_MODULES = (
     "stackelberg",
     "sir",
     "coupled_demand",
+    "multirate",
+    "equilibrium",
+    "chemistry",
+    "assimilation",
+    "shallowwater",
+    "power_dispatch",
+    "max_pressure",
+    "viability2d",
+    "shield",
 )
 
 MAX_MODULES = len(VALID_MODULES)
@@ -290,6 +306,7 @@ def _analysis_invariants(run: dict[str, Any]) -> dict[str, Any]:
         "mass_balance_error_pcu": mass_err,
         "series_order_ok": order["ok"],
         "ctm_invariants": ctm_invariants,
+        "run_extras": invariants.check_run_extras(run),
         "metro_conservation": "not_applicable_no_metro_in_scenario",
         "note": "Subset of INV checks (INV-09/INV-01-lite/INV-04-lite); full INV-01..20 suite not wired.",
     }
@@ -511,6 +528,155 @@ def _analysis_coupled_demand(
     }
 
 
+def _analysis_multirate(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    mp = params.get("multirate", {}) if isinstance(params.get("multirate"), dict) else {}
+    out = multirate.queue_to_ctm_example(
+        demand_per_step=float(mp.get("demand_per_step", 5.0)),
+        capacity_per_step=float(mp.get("capacity_per_step", 8.0)),
+        queue0=float(mp.get("queue0", 20.0)),
+        t_span=float(mp.get("t_span", 10.0)),
+        h_slow=float(mp.get("h_slow", 1.0)),
+        substeps=int(mp.get("substeps", 10)),
+    )
+    # trim series for payload size
+    out["series"] = out["series"][-5:]
+    return out
+
+
+def _analysis_equilibrium(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    ep = params.get("equilibrium", {}) if isinstance(params.get("equilibrium"), dict) else {}
+    return {
+        "shapley_example": equilibrium.shapley_cost_sharing_example(),
+        "lq_mfg": equilibrium.lq_mean_field_game(
+            rho=float(ep.get("rho", 0.5)),
+            theta=float(ep.get("theta", 2.0)),
+            target=float(ep.get("target", 0.0)),
+            t_span=float(ep.get("t_span", 30.0)),
+        ),
+        "note": "Shapley + LQ-MFG canonical examples; Bayesian 2x2 available in module. U.",
+    }
+
+
+def _analysis_chemistry(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    cp = params.get("chemistry", {}) if isinstance(params.get("chemistry"), dict) else {}
+    out = chemistry.simulate_no_no2_o3(
+        t_end_min=float(cp.get("t_end_min", 120.0)),
+        dt_min=float(cp.get("dt_min", 2.0)),
+        no0=float(cp.get("no0", 20.0)),
+        no20=float(cp.get("no20", 10.0)),
+        o30=float(cp.get("o30", 30.0)),
+        k1=float(cp.get("k1", 0.05)),
+        k2=float(cp.get("k2", 0.02)),
+        nox_source_ppb_per_min=float(cp.get("nox_source_ppb_per_min", 0.0)),
+        o3_deposition_per_min=float(cp.get("o3_deposition_per_min", 0.0)),
+    )
+    out["series"] = out["series"][:: max(1, len(out["series"]) // 30)]
+    return out
+
+
+def _analysis_assimilation(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    ap = params.get("assimilation", {}) if isinstance(params.get("assimilation"), dict) else {}
+    n = int(ap.get("n_steps", 15))
+    drift = float(ap.get("drift_per_step", 0.1))
+    obs_noise = float(ap.get("obs_noise", 0.2))
+    # scalar random-walk truth with noisy observations
+    import random as _random
+
+    rng = _random.Random(int(ap.get("seed", 0)))
+    truth = 0.0
+    observations = []
+    for _ in range(n):
+        truth += drift
+        observations.append([truth + rng.gauss(0.0, obs_noise)])
+    out = assimilation.enkf_run(
+        F=[[1.0]], H=[[1.0]], Q=[[0.01]], R=[[obs_noise ** 2]],
+        x0_mean=[0.0], x0_cov_diag=[10.0],
+        observations=observations,
+        n_ensemble=int(ap.get("n_ensemble", 60)),
+        seed=int(ap.get("seed", 0)),
+    )
+    out["truth_final"] = truth
+    out["final_estimate"] = out["filtered_means"][-1][0]
+    out["final_error"] = abs(out["final_estimate"] - truth)
+    return out
+
+
+def _analysis_shallowwater(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    sp = params.get("shallowwater", {}) if isinstance(params.get("shallowwater"), dict) else {}
+    out = shallowwater.simulate_dam_break(
+        length_m=float(sp.get("length_m", 200.0)),
+        nx=int(sp.get("nx", 40)),
+        h_left=float(sp.get("h_left", 1.0)),
+        h_right=float(sp.get("h_right", 0.2)),
+        t_end=float(sp.get("t_end", 5.0)),
+    )
+    # keep only first/last snapshots to bound payload
+    snaps = out["snapshots"]
+    out["snapshots"] = [snaps[0], snaps[len(snaps) // 2], snaps[-1]] if len(snaps) > 2 else snaps
+    return out
+
+
+def _analysis_power_dispatch(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    pp = params.get("power_dispatch", {}) if isinstance(params.get("power_dispatch"), dict) else {}
+    gens = pp.get("generators") or [
+        {"id": "g1", "pmin_mw": 0, "pmax_mw": 80, "cost_per_mwh": 30},
+        {"id": "g2", "pmin_mw": 0, "pmax_mw": 80, "cost_per_mwh": 55},
+    ]
+    dispatch = powergrid.economic_dispatch(float(pp.get("demand_mw", 100.0)), gens)
+    prices = pp.get("prices") or [20, 25, 60, 70, 30, 20]
+    battery = powergrid.battery_arbitrage(
+        [float(p) for p in prices],
+        capacity_mwh=float(pp.get("battery_capacity_mwh", 10.0)),
+        power_mw=float(pp.get("battery_power_mw", 5.0)),
+    )
+    return {"economic_dispatch": dispatch, "battery_arbitrage": battery}
+
+
+def _analysis_max_pressure(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    mp = params.get("max_pressure", {}) if isinstance(params.get("max_pressure"), dict) else {}
+    occupancy = mp.get("link_occupancy", {"in": 10.0, "out": 3.0})
+    movements = mp.get("movements") or [
+        {"id": "m1", "from": "in", "to": "out", "node": "n1"},
+    ]
+    return signals.max_pressure_step(
+        node_occupancy={},
+        link_occupancy={k: float(v) for k, v in occupancy.items()},
+        movements=movements,
+        capacity_per_step=mp.get("capacity_per_step"),
+    )
+
+
+def _analysis_viability2d(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    vp = params.get("viability2d", {}) if isinstance(params.get("viability2d"), dict) else {}
+    # default: stable linear system x'=-x+u inside unit disc safe set
+    out = cascade.viability_2d_kernel(
+        x_bounds=tuple(vp.get("x_bounds", [-1.0, 1.0])),
+        y_bounds=tuple(vp.get("y_bounds", [-1.0, 1.0])),
+        f=lambda x, y, ux, uy: (-x + ux, -y + uy),
+        safe_set=lambda x, y: x * x + y * y <= float(vp.get("safe_radius_sq", 0.81)),
+        controls=[tuple(c) for c in vp.get("controls", [(0.0, 0.0)])],
+        dt=float(vp.get("dt", 0.5)),
+        steps=int(vp.get("steps", 10)),
+        grid=int(vp.get("grid", 9)),
+    )
+    return out
+
+
+def _analysis_shield(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    sp = params.get("shield", {}) if isinstance(params.get("shield"), dict) else {}
+    state = {k: float(v) for k, v in (sp.get("state") or {"queue": 8.0}).items()}
+    action = {k: float(v) for k, v in (sp.get("proposed_action") or {"queue": 5.0}).items()}
+    constraints = sp.get("constraints") or [
+        {"state_key": "queue", "limit": 10.0, "direction": "max"},
+    ]
+    filt = shield.shield_filter(state, action, constraints)
+    ref_mean = sp.get("reference_mean") or [0.0]
+    ref_std = sp.get("reference_std") or [1.0]
+    x = sp.get("sample") or [state.get(k, 0.0) for k in ("queue",)]
+    ood = shield.ood_score([float(v) for v in x], [float(v) for v in ref_mean], [float(v) for v in ref_std])
+    return {"shield_filter": filt, "ood_score": ood}
+
+
 _MODULE_FUNCS = {
     "invariants": lambda scenario, run, params: _analysis_invariants(run),
     "demand": lambda scenario, run, params: _analysis_demand(params),
@@ -525,6 +691,15 @@ _MODULE_FUNCS = {
     "stackelberg": lambda scenario, run, params: _analysis_stackelberg(scenario, params),
     "sir": lambda scenario, run, params: _analysis_sir(params),
     "coupled_demand": lambda scenario, run, params: _analysis_coupled_demand(scenario, run, params),
+    "multirate": _analysis_multirate,
+    "equilibrium": _analysis_equilibrium,
+    "chemistry": _analysis_chemistry,
+    "assimilation": _analysis_assimilation,
+    "shallowwater": _analysis_shallowwater,
+    "power_dispatch": _analysis_power_dispatch,
+    "max_pressure": _analysis_max_pressure,
+    "viability2d": _analysis_viability2d,
+    "shield": _analysis_shield,
 }
 
 

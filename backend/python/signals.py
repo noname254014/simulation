@@ -163,3 +163,49 @@ def green_wave_offsets(
         "weighted_total_deviation_s": total_dev,
         "note": "U: closed-form only; full MAXBAND MILP deferred (P5).",
     }
+
+
+def max_pressure_step(
+    node_occupancy: dict[str, float],
+    link_occupancy: dict[str, float],
+    movements: list[dict],
+    capacity_per_step: dict[str, float] | None = None,
+) -> dict:
+    """One max-pressure (Varaiya) signal phase selection (§5, MBP-lite).
+
+    For each permitted movement (from_link -> to_link at node), pressure =
+    occupancy(from_link) - occupancy(to_link). Greedily activate movements
+    with positive pressure difference, respecting per-link outflow capacity.
+    movements: [{"id", "from", "to", "node"}].
+    Returns chosen movements and per-movement pressures (U/simplified — no
+    queue spillback dynamics, no minimum green).
+    """
+    cap = capacity_per_step or {}
+    scored = []
+    for mv in movements:
+        frm, to = mv["from"], mv["to"]
+        p_from = link_occupancy.get(frm, 0.0)
+        p_to = link_occupancy.get(to, 0.0)
+        pressure = p_from - p_to
+        scored.append({**mv, "pressure": pressure})
+    scored.sort(key=lambda m: m["pressure"], reverse=True)
+    used_from: dict[str, float] = {}
+    chosen = []
+    for mv in scored:
+        if mv["pressure"] <= 0:
+            break
+        frm = mv["from"]
+        remaining = cap.get(frm, float("inf")) - used_from.get(frm, 0.0)
+        if remaining <= 0:
+            continue
+        flow = min(mv["pressure"], remaining)
+        chosen.append({"id": mv["id"], "flow": flow, "pressure": mv["pressure"]})
+        used_from[frm] = used_from.get(frm, 0.0) + flow
+    return {
+        "chosen": chosen,
+        "all_pressures": scored,
+        "note": (
+            "Max-pressure greedy phase; ignores spillback coupling and "
+            "minimum-green constraints (MBP deferred). U."
+        ),
+    }

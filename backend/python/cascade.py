@@ -255,3 +255,61 @@ def simulate_sir(
         "R0": beta / gamma,
         "note": "Mean-field SIR; ignores network structure (see message-passing final size).",
     }
+
+
+def viability_2d_kernel(
+    x_bounds: tuple[float, float],
+    y_bounds: tuple[float, float],
+    f,
+    safe_set,
+    controls: list[tuple[float, float]],
+    dt: float = 1.0,
+    steps: int = 30,
+    grid: int = 15,
+) -> dict:
+    """Grid-approximate viability kernel for a 2-D controlled system (§15).
+
+    State (x,y); dynamics x' = x + f(x,y,u)*dt with u in controls.
+    Backward induction over a grid; returns count and bounding box of the
+    viable region. U/simplified — coarse grid, no interpolation.
+    """
+    if grid < 3 or dt <= 0 or steps < 1:
+        raise ValueError("bad parameters")
+    xs = [x_bounds[0] + (x_bounds[1] - x_bounds[0]) * i / (grid - 1) for i in range(grid)]
+    ys = [y_bounds[0] + (y_bounds[1] - y_bounds[0]) * j / (grid - 1) for j in range(grid)]
+    viable = {(i, j) for i in range(grid) for j in range(grid)
+              if safe_set(xs[i], ys[j])}
+    for _ in range(steps):
+        new_viable = set()
+        for (i, j) in viable:
+            x, y = xs[i], ys[j]
+            for (ux, uy) in controls:
+                dx, dy = f(x, y, ux, uy)
+                xn, yn = x + dx * dt, y + dy * dt
+                if not (x_bounds[0] <= xn <= x_bounds[1] and y_bounds[0] <= yn <= y_bounds[1]):
+                    continue
+                if not safe_set(xn, yn):
+                    continue
+                # nearest grid cell must be viable or boundary-close
+                ii = min(range(grid), key=lambda k: abs(xs[k] - xn))
+                jj = min(range(grid), key=lambda k: abs(ys[k] - yn))
+                if (ii, jj) in viable:
+                    new_viable.add((i, j))
+                    break
+        viable = new_viable
+        if not viable:
+            break
+    if not viable:
+        return {"viable": False, "n_viable": 0}
+    iv = [i for i, _ in viable]
+    jv = [j for _, j in viable]
+    return {
+        "viable": True,
+        "n_viable": len(viable),
+        "n_grid": grid * grid,
+        "bounding_box": {
+            "x": [xs[min(iv)], xs[max(iv)]],
+            "y": [ys[min(jv)], ys[max(jv)]],
+        },
+        "note": "2-D grid viability kernel, nearest-cell approximation. U.",
+    }
