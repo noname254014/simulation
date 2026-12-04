@@ -163,7 +163,12 @@ export type AnalysisModuleName =
   | "power_dispatch"
   | "max_pressure"
   | "viability2d"
-  | "shield";
+  | "shield"
+  | "multirate_coupled"
+  | "shallowwater2d"
+  | "identifiability"
+  | "flood_assimilation"
+  | "safecontrol";
 
 export interface AnalysisResponse {
   run_id: string;

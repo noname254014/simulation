@@ -209,3 +209,100 @@ def max_pressure_step(
             "minimum-green constraints (MBP deferred). U."
         ),
     }
+
+
+def max_pressure_schedule(
+    movements: list[dict],
+    link_storage: dict[str, float],
+    capacity_per_step: dict[str, float],
+    n_steps: int,
+    min_green_steps: int = 2,
+    demand_inflow: dict[str, float] | None = None,
+) -> dict:
+    """Multi-step max-pressure (Varaiya) with spillback + min green (§5, MBP-lite).
+
+    Each step: occupancy evolves as occ' = occ + inflow - outflow.
+    Spillback: a movement can only send into a downstream link while that
+    link's occupancy < storage (receiving constraint).
+    Min green: the active movement set is held for min_green_steps before
+    re-optimizing.
+
+    movements: [{"id","from","to","node"}]
+    Returns per-step chosen flows + occupancy trace.
+    """
+    if n_steps < 1 or min_green_steps < 1:
+        raise ValueError("n_steps, min_green_steps >= 1")
+    demand = demand_inflow or {}
+    occ = {lid: 0.0 for lid in set(link_storage) | {m["from"] for m in movements} | {m["to"] for m in movements}}
+    active_ids: set[str] = set()
+    green_left = 0
+    trace = []
+
+    for step in range(n_steps):
+        # natural inflow at origin links
+        for lid, d in demand.items():
+            occ[lid] = occ.get(lid, 0.0) + d
+
+        # candidate pressures
+        scored = []
+        for mv in movements:
+            frm, to = mv["from"], mv["to"]
+            # spillback: downstream must have receiving room
+            room = link_storage.get(to, float("inf")) - occ.get(to, 0.0)
+            if room <= 0:
+                continue
+            pressure = occ.get(frm, 0.0) - occ.get(to, 0.0)
+            scored.append((pressure, mv))
+        scored.sort(key=lambda x: x[0], reverse=True)
+
+        # greedy candidate set under spillback + per-from capacity
+        cand_ids: set[str] = set()
+        used_from: dict[str, float] = {}
+        for pressure, mv in scored:
+            if pressure <= 0:
+                break
+            frm = mv["from"]
+            if used_from.get(frm, 0.0) >= capacity_per_step.get(frm, float("inf")):
+                continue
+            cand_ids.add(mv["id"])
+            used_from[frm] = used_from.get(frm, 0.0) + 1.0
+
+        if green_left > 0:
+            chosen_ids = active_ids  # hold phase
+            green_left -= 1
+        else:
+            chosen_ids = cand_ids
+            active_ids = cand_ids
+            green_left = min_green_steps - 1
+
+        # execute flows for chosen movements
+        outflow: dict[str, float] = {}
+        for mv in movements:
+            if mv["id"] not in chosen_ids:
+                continue
+            frm, to = mv["from"], mv["to"]
+            room = max(0.0, link_storage.get(to, float("inf")) - occ.get(to, 0.0))
+            supply = max(0.0, occ.get(frm, 0.0))
+            cap = capacity_per_step.get(frm, float("inf"))
+            flow = min(supply, room, cap)
+            if flow > 0:
+                occ[frm] = occ.get(frm, 0.0) - flow
+                occ[to] = occ.get(to, 0.0) + flow
+                outflow[mv["id"]] = flow
+
+        trace.append(
+            {
+                "step": step,
+                "active": sorted(chosen_ids),
+                "flows": outflow,
+                "occupancy": dict(occ),
+            }
+        )
+    return {
+        "trace": trace,
+        "final_occupancy": dict(occ),
+        "note": (
+            "Max-pressure with spillback (downstream storage limit) and "
+            "min-green hold. Still no route-choice/turning costs. U."
+        ),
+    }

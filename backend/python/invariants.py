@@ -211,5 +211,32 @@ def check_run_extras(run: dict[str, Any]) -> dict[str, Any]:
         "max": max(ratios) if ratios else None,
     }
 
+    # entered cannot exceed requested demand materially; exited <= entered
+    if all(isinstance(v, (int, float)) for v in (entered, exited)) and isinstance(
+        metrics.get("requested_pcu"), (int, float)
+    ):
+        req = metrics["requested_pcu"]
+        checks["flow_bounds"] = {
+            "ok": entered <= req * 1.001 and exited <= entered + 1e-6,
+            "entered": entered,
+            "exited": exited,
+            "requested": req,
+        }
+    # non-negative delays/times
+    delay_keys = [
+        k for k in metrics
+        if isinstance(metrics.get(k), (int, float))
+        and ("delay" in k or "time" in k or "wait" in k)
+    ]
+    neg_times = [k for k in delay_keys if metrics[k] < -1e-9]
+    checks["nonnegative_times"] = {"ok": not neg_times, "violations": neg_times}
+    # average speed cannot exceed free-flow by a margin
+    avg_speed = metrics.get("average_speed_kmh")
+    if isinstance(avg_speed, (int, float)):
+        checks["speed_bounded"] = {
+            "ok": 0.0 <= avg_speed <= 200.0,
+            "average_speed_kmh": avg_speed,
+        }
+
     ok = all(c.get("ok", False) for c in checks.values())
     return {"ok": ok, "checks": checks, "note": "INV-lite extras; synthetic thresholds. U."}

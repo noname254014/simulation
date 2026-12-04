@@ -31,6 +31,11 @@ const MODULE_LABELS: Record<AnalysisModuleName, string> = {
   max_pressure: "Tín hiệu max-pressure",
   viability2d: "Viability 2-D",
   shield: "Shield + OOD",
+  multirate_coupled: "Multirate↔CTM (thật)",
+  shallowwater2d: "Nước nông 2-D",
+  identifiability: "Nhận dạng tham số",
+  flood_assimilation: "EnKF→lũ (state)",
+  safecontrol: "Shield verify + CMDP",
 };
 
 const ALL_MODULES = Object.keys(MODULE_LABELS) as AnalysisModuleName[];

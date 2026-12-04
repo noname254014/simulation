@@ -80,3 +80,159 @@ def ood_score(
         "is_ood": score > threshold,
         "note": "Diagonal Mahalanobis; no covariance structure. U.",
     }
+
+
+def shield_with_backup(
+    state: dict[str, float],
+    proposed_action: dict[str, float],
+    backup_action: dict[str, float],
+    constraints: list[dict],
+    apply_fn: Any = None,
+) -> dict[str, Any]:
+    """One-step-ahead shield with verified backup (§14, lite synthesis).
+
+    Unlike shield_filter (blind clamp), this CHECKS the post-action state:
+    - if proposed action keeps all constraints satisfied -> accept
+    - else if backup action keeps them satisfied -> use backup
+    - else -> declare unsafe (caller must handle)
+
+    apply_fn(state, action) -> new_state; default adds action deltas to
+    same-named state keys.
+    """
+    def default_apply(s, a):
+        out = dict(s)
+        for k, v in a.items():
+            out[k] = out.get(k, 0.0) + v
+        return out
+
+    apply = apply_fn or default_apply
+
+    def satisfies(s: dict[str, float]) -> bool:
+        for c in constraints:
+            key = c["state_key"]
+            val = s.get(key, 0.0)
+            if c.get("direction", "max") == "max" and val > float(c["limit"]) + 1e-12:
+                return False
+            if c.get("direction") == "min" and val < float(c["limit"]) - 1e-12:
+                return False
+        return True
+
+    post_proposed = apply(state, proposed_action)
+    if satisfies(post_proposed):
+        return {
+            "action": proposed_action,
+            "mode": "nominal",
+            "post_state": post_proposed,
+            "note": "Proposed action verified safe for one step.",
+        }
+    post_backup = apply(state, backup_action)
+    if satisfies(post_backup):
+        return {
+            "action": backup_action,
+            "mode": "backup",
+            "post_state": post_backup,
+            "note": "Proposed unsafe; verified backup applied instead.",
+        }
+    return {
+        "action": None,
+        "mode": "unsafe",
+        "post_state": post_proposed,
+        "note": "No safe action found within candidates; escalate.",
+    }
+
+
+def cmdp_value_iteration(
+    states: list[Any],
+    actions: list[Any],
+    transitions: dict[tuple[Any, Any], list[tuple[Any, float]]],
+    reward: dict[tuple[Any, Any, Any], float],
+    cost: dict[tuple[Any, Any, Any], float],
+    cost_budget: float,
+    gamma: float = 0.95,
+    lam_grid: list[float] | None = None,
+    tol: float = 1e-8,
+    max_iter: int = 500,
+) -> dict[str, Any]:
+    """Constrained MDP via Lagrangian penalized value iteration (§14-lite).
+
+    Solves max_pi E[sum gamma^t r] s.t. E[sum gamma^t c] <= cost_budget by
+    sweeping a Lagrange multiplier lambda and picking the policy whose
+    estimated cost is closest under budget.
+
+    transitions[(s,a)] = [(s', prob), ...]
+    reward/cost keyed (s, a, s').
+    """
+    if lam_grid is None:
+        lam_grid = [0.0, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0]
+    results = []
+    for lam in lam_grid:
+        V = {s: 0.0 for s in states}
+        for _ in range(max_iter):
+            delta = 0.0
+            newV = {}
+            for s in states:
+                best = -float("inf")
+                for a in actions:
+                    q = 0.0
+                    for s2, p in transitions.get((s, a), []):
+                        q += p * (
+                            reward.get((s, a, s2), 0.0)
+                            - lam * cost.get((s, a, s2), 0.0)
+                            + gamma * V[s2]
+                        )
+                    best = max(best, q)
+                newV[s] = best
+                delta = max(delta, abs(best - V[s]))
+            V = newV
+            if delta < tol:
+                break
+        # extract greedy policy and evaluate true reward/cost
+        policy = {}
+        for s in states:
+            best_a, best_q = None, -float("inf")
+            for a in actions:
+                q = 0.0
+                for s2, p in transitions.get((s, a), []):
+                    q += p * (
+                        reward.get((s, a, s2), 0.0)
+                        - lam * cost.get((s, a, s2), 0.0)
+                        + gamma * V[s2]
+                    )
+                if q > best_q:
+                    best_q, best_a = q, a
+            policy[s] = best_a
+        # policy evaluation for true R and C
+        R = {s: 0.0 for s in states}
+        C = {s: 0.0 for s in states}
+        for _ in range(max_iter):
+            dR = dC = 0.0
+            nR, nC = {}, {}
+            for s in states:
+                a = policy[s]
+                rv = cv = 0.0
+                for s2, p in transitions.get((s, a), []):
+                    rv += p * (reward.get((s, a, s2), 0.0) + gamma * R[s2])
+                    cv += p * (cost.get((s, a, s2), 0.0) + gamma * C[s2])
+                nR[s], nC[s] = rv, cv
+                dR = max(dR, abs(rv - R[s]))
+                dC = max(dC, abs(cv - C[s]))
+            R, C = nR, nC
+            if max(dR, dC) < tol:
+                break
+        start = states[0]
+        results.append(
+            {
+                "lambda": lam,
+                "value_start": V[start],
+                "expected_reward": R[start],
+                "expected_cost": C[start],
+                "feasible": C[start] <= cost_budget + 1e-9,
+            }
+        )
+    feasible = [r for r in results if r["feasible"]]
+    best = max(feasible, key=lambda r: r["expected_reward"]) if feasible else None
+    return {
+        "lambda_sweep": results,
+        "selected": best,
+        "note": "Lagrangian CMDP on tabular MDP; approximate constraint handling. U.",
+    }

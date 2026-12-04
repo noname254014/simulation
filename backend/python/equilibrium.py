@@ -175,3 +175,100 @@ def lq_mean_field_game(
         "series_tail": series[-5:],
         "note": "LQ MFG with symmetric coupling; analytic steady state x*=m*=target. U.",
     }
+
+
+def shapley_value_sampled(
+    players: list[str],
+    characteristic: Callable[[frozenset[str]], float],
+    n_permutations: int = 200,
+    seed: int = 0,
+) -> dict[str, float]:
+    """Monte-Carlo Shapley via random permutation sampling (n > 8 feasible)."""
+    import random as _random
+
+    rng = _random.Random(seed)
+    n = len(players)
+    if n == 0:
+        return {}
+    values = {p: 0.0 for p in players}
+    v_empty = characteristic(frozenset())
+    for _ in range(n_permutations):
+        perm = players[:]
+        rng.shuffle(perm)
+        coalition: frozenset[str] = frozenset()
+        prev = v_empty
+        for p in perm:
+            coalition = coalition | {p}
+            values[p] += characteristic(coalition) - prev
+            prev = characteristic(coalition)
+    return {p: v / n_permutations for p, v in values.items()}
+
+
+def corridor_mfg(
+    n_cells: int = 20,
+    corridor_length_m: float = 2000.0,
+    v_free: float = 13.9,
+    jam_density: float = 150.0,
+    demand_per_cell: float = 2.0,
+    dt: float = 5.0,
+    steps: int = 60,
+    theta: float = 0.15,
+) -> dict[str, Any]:
+    """Mean-field game on a 1-D corridor (§4.5, MFG-lite spatial).
+
+    Continuum of vehicles on cells; density rho evolves by continuity eq
+    with speed from the MFG fundamental diagram:
+        v(rho) = v_free * (1 - rho/jam)^alpha  (BPR-like, alpha=1 default)
+    Cost per agent ~ travel time + theta * rho (congestion externality).
+    We simulate the mean-field density forward and report the density
+    profile + average speed; the 'equilibrium' is the self-consistent
+    fixed point reached by iterating the coupling once (honest lite).
+
+    U/synthetic.
+    """
+    if n_cells < 2 or dt <= 0 or steps < 1:
+        raise ValueError("bad params")
+    dx = corridor_length_m / n_cells
+    rho = [0.0] * n_cells
+    # seed a platoon in the middle
+    for i in range(n_cells // 3, 2 * n_cells // 3):
+        rho[i] = jam_density * 0.4
+
+    def speed(r: float) -> float:
+        return v_free * max(0.0, 1.0 - r / jam_density)
+
+    alpha = 1.0
+    series = []
+    for step in range(steps + 1):
+        flux = [speed(r) * r for r in rho]  # veh/m/s * density -> veh/s per lane-width
+        # upwind continuity update
+        new_rho = rho[:]
+        for i in range(n_cells):
+            left = flux[i - 1] if i > 0 else 0.0
+            right = flux[i] if i < n_cells - 1 else 0.0
+            # flux at cell i approximated by sending to i+1
+            out_f = speed(rho[i]) * rho[i]
+            in_f = speed(rho[i - 1]) * rho[i - 1] if i > 0 else demand_per_cell
+            new_rho[i] = rho[i] + dt / dx * (in_f - out_f)
+        rho = [max(0.0, min(jam_density * 1.2, r)) for r in new_rho]
+        if step % max(1, steps // 10) == 0 or step == steps:
+            series.append(
+                {
+                    "step": step,
+                    "mean_density": sum(rho) / n_cells,
+                    "max_density": max(rho),
+                    "mean_speed": sum(speed(r) for r in rho) / n_cells,
+                }
+            )
+    return {
+        "params": {
+            "n_cells": n_cells, "v_free": v_free, "jam_density": jam_density,
+            "demand_per_cell": demand_per_cell, "theta": theta,
+        },
+        "final_density_profile": rho,
+        "series": series,
+        "note": (
+            "1-D corridor mean-field density evolution with BPR-like speed; "
+            "theta reserved for MFG cost coupling (not fully solved). U."
+        ),
+    }

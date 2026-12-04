@@ -6,7 +6,7 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 
 ROOT = Path(__file__).resolve().parent
@@ -470,6 +470,7 @@ def run_flood_lite(
     time_step_seconds: int = DEFAULT_TIME_STEP_SECONDS,
     pumps: Sequence[PumpStation] | None = None,
     enable_pumps: bool = False,
+    initial_state: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the synthetic D8 basin and return a mass-balanced depth time series."""
     rain_intensity = _finite_number(
@@ -523,8 +524,29 @@ def run_flood_lite(
         if any(depth < 0 for depth in rain_depths):
             raise ValueError("Rainfall depths must be non-negative.")
 
-    volumes = [0.0] * len(_CELLS)
-    cumulative_rain = [0.0] * len(_CELLS)
+    if initial_state is not None:
+        iv = initial_state.get("volumes")
+        ir = initial_state.get("cumulative_rain")
+        ips = initial_state.get("pump_states")
+        if (
+            not isinstance(iv, Sequence)
+            or len(iv) != len(_CELLS)
+            or not isinstance(ir, Sequence)
+            or len(ir) != len(_CELLS)
+            or any(not math.isfinite(float(v)) or float(v) < 0 for v in iv)
+            or any(not math.isfinite(float(r)) or float(r) < 0 for r in ir)
+        ):
+            raise ValueError("initial_state volumes/cumulative_rain must match cells and be non-negative.")
+        volumes = [float(v) for v in iv]
+        cumulative_rain = [float(r) for r in ir]
+        if ips is not None:
+            if len(ips) != len(active_pumps) or not all(isinstance(b, bool) for b in ips):
+                raise ValueError("initial_state pump_states must match active pumps.")
+            pump_states = [bool(b) for b in ips]
+    else:
+        volumes = [0.0] * len(_CELLS)
+        cumulative_rain = [0.0] * len(_CELLS)
+    initial_total_volume = sum(volumes)
     cumulative_runoff = 0.0
     cumulative_drainage = 0.0
     cumulative_pumped = 0.0
@@ -629,7 +651,7 @@ def run_flood_lite(
         - cumulative_drainage
         - cumulative_pumped
         - cumulative_boundary_outflow
-        - final_storage
+        - (final_storage - initial_total_volume)
     )
     if abs(total_mass_error) > VOLUME_TOLERANCE_M3:
         raise RuntimeError("Flood-lite total water-volume balance failed.")
@@ -669,6 +691,11 @@ def run_flood_lite(
         "maximum_step_mass_error_m3": maximum_step_mass_error,
         "maximum_substeps": maximum_substeps,
         "series": series,
+        "final_state": {
+            "volumes": list(volumes),
+            "cumulative_rain": list(cumulative_rain),
+            "pump_states": list(pump_states),
+        },
         "validity": {
             "status": "synthetic_proxy",
             "message": (

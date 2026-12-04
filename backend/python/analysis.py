@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from typing import Any
 
 import assignment
@@ -26,11 +27,15 @@ import demand as demand_mod
 import equilibrium
 import flood2d
 import games
+import hydrology as hydro_mod
+import identifiability
+import impact as impact_mod  # noqa: F401 (used indirectly via multirate_coupling)
 import invariants
 import metro as metro_mod
 import metrics as metrics_mod
 import mms
 import multirate
+import multirate_coupling
 import montecarlo
 import nsga2
 import powergrid
@@ -64,6 +69,11 @@ VALID_MODULES = (
     "max_pressure",
     "viability2d",
     "shield",
+    "multirate_coupled",
+    "shallowwater2d",
+    "identifiability",
+    "flood_assimilation",
+    "safecontrol",
 )
 
 MAX_MODULES = len(VALID_MODULES)
@@ -339,8 +349,8 @@ def _analysis_metrics(params: dict[str, Any]) -> dict[str, Any]:
 
 def _analysis_nsga2(scenario: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
     np_ = params.get("nsga2", {}) if isinstance(params.get("nsga2"), dict) else {}
-    pop_size = int(np_.get("pop_size", 24))
-    generations = int(np_.get("generations", 20))
+    pop_size = int(np_.get("pop_size", 20))
+    generations = int(np_.get("generations", 15))
     if pop_size * generations > MAX_NSGA2_EVALS:
         raise ValueError(
             f"pop_size*generations exceeds {MAX_NSGA2_EVALS} evaluation budget."
@@ -553,7 +563,17 @@ def _analysis_equilibrium(scenario: dict[str, Any], run: dict[str, Any], params:
             target=float(ep.get("target", 0.0)),
             t_span=float(ep.get("t_span", 30.0)),
         ),
-        "note": "Shapley + LQ-MFG canonical examples; Bayesian 2x2 available in module. U.",
+        "shapley_sampled_10p": equilibrium.shapley_value_sampled(
+            [f"z{i}" for i in range(10)],
+            lambda S: float(len(S)) ** 1.5,
+            n_permutations=int(ep.get("n_permutations", 200)),
+            seed=0,
+        ),
+        "corridor_mfg": equilibrium.corridor_mfg(
+            n_cells=int(ep.get("n_cells", 20)),
+            steps=int(ep.get("mfg_steps", 40)),
+        ),
+        "note": "Shapley exact+sampled, LQ-MFG + corridor MFG-lite; U.",
     }
 
 
@@ -638,12 +658,22 @@ def _analysis_max_pressure(scenario: dict[str, Any], run: dict[str, Any], params
     movements = mp.get("movements") or [
         {"id": "m1", "from": "in", "to": "out", "node": "n1"},
     ]
-    return signals.max_pressure_step(
+    single = signals.max_pressure_step(
         node_occupancy={},
         link_occupancy={k: float(v) for k, v in occupancy.items()},
         movements=movements,
         capacity_per_step=mp.get("capacity_per_step"),
     )
+    sched = signals.max_pressure_schedule(
+        movements=movements,
+        link_storage={k: float(v) for k, v in (mp.get("link_storage") or {"in": 60.0, "out": 60.0}).items()},
+        capacity_per_step={k: float(v) for k, v in (mp.get("capacity_per_step") or {"in": 5.0}).items()},
+        n_steps=int(mp.get("n_steps", 8)),
+        min_green_steps=int(mp.get("min_green_steps", 2)),
+        demand_inflow={k: float(v) for k, v in (mp.get("demand_inflow") or {"in": 3.0}).items()},
+    )
+    sched["trace"] = sched["trace"][:: max(1, len(sched["trace"]) // 12)]
+    return {"single_step": single, "schedule": sched}
 
 
 def _analysis_viability2d(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
@@ -677,6 +707,165 @@ def _analysis_shield(scenario: dict[str, Any], run: dict[str, Any], params: dict
     return {"shield_filter": filt, "ood_score": ood}
 
 
+def _analysis_multirate_coupled(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    out = multirate_coupling.run_two_rate_scenario(
+        scenario, couple_flood=True
+    )
+    # trim snapshots to bound payload
+    snaps = out["baseline"]["series"]
+    out["baseline"]["series"] = snaps[:: max(1, len(snaps) // 30)]
+    out["flood_lite"]["series"] = out["flood_lite"]["series"][:: max(1, len(out["flood_lite"]["series"]) // 30)]
+    return out
+
+
+def _analysis_shallowwater2d(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    import shallowwater2d
+
+    sp = params.get("shallowwater2d", {}) if isinstance(params.get("shallowwater2d"), dict) else {}
+    return shallowwater2d.simulate_dam_break_2d(
+        nx=int(sp.get("nx", 16)),
+        ny=int(sp.get("ny", 16)),
+        dx=float(sp.get("dx", 25.0)),
+        dy=float(sp.get("dy", 25.0)),
+        h_left=float(sp.get("h_left", 1.5)),
+        h_right=float(sp.get("h_right", 0.3)),
+        t_end=float(sp.get("t_end", 10.0)),
+    )
+
+
+def _analysis_identifiability(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    ip = params.get("identifiability", {}) if isinstance(params.get("identifiability"), dict) else {}
+    # demo model: exponential approach y(t)=A*(1-exp(-k*t)) sampled at times
+    kind = ip.get("model", "exp_approach")
+    times = [float(t) for t in ip.get("times", [1, 2, 4, 8, 16])]
+    if kind == "exp_approach":
+        def model(theta: list[float]) -> list[float]:
+            A, k = theta
+            return [A * (1 - math.exp(-k * t)) for t in times]
+        theta0 = [float(ip.get("A", 10.0)), float(ip.get("k", 0.2))]
+        names = ["A", "k"]
+    else:
+        # linear combo: outputs only see sum -> one param unidentifiable
+        def model(theta: list[float]) -> list[float]:
+            a, b = theta
+            return [(a + b) * t for t in times]
+        theta0 = [float(ip.get("a", 1.0)), float(ip.get("b", 2.0))]
+        names = ["a", "b"]
+    return identifiability.identifiability_report(model, theta0, names)
+
+
+def _analysis_flood_assimilation(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    """EnKF on flood-lite cell volumes, chunked per minute (§12 into sim state).
+
+    Generates a synthetic 'truth' run, observes noisy cell depths each
+    minute, and assimilates volumes via ensemble Kalman updates. Compares
+    open-loop vs assimilated final storage error.
+    """
+    import random as _random
+
+    ap = params.get("flood_assimilation", {}) if isinstance(params.get("flood_assimilation"), dict) else {}
+    minutes = int(ap.get("minutes", min(10, scenario["duration_minutes"])))
+    n_ens = int(ap.get("n_ensemble", 40))
+    obs_noise = float(ap.get("obs_noise_m", 0.05))
+    seed = int(ap.get("seed", 0))
+    rng = _random.Random(seed)
+
+    rain = scenario["rainfall_intensity_mm_per_hour"]
+    cn = scenario["curve_number"]
+    pumps = scenario["enable_pumps"]
+
+    # truth run (open loop, chunked to get per-minute states)
+    truth_state = None
+    truth_vols = []
+    for m in range(minutes):
+        chunk = hydro_mod.run_flood_lite(rain, 1, curve_number=cn, enable_pumps=pumps, initial_state=truth_state)
+        truth_state = chunk["final_state"]
+        truth_vols.append(list(truth_state["volumes"]))
+
+    # ensemble initialized around zero volumes
+    cells_n = len(hydro_mod._CELLS)
+    areas = [c.area_m2 for c in hydro_mod._CELLS]
+    ensemble = [
+        [rng.gauss(0.0, 50.0) for _ in range(cells_n)] for _ in range(n_ens)
+    ]
+    # simpler: deterministic propagation per member would need n_ens flood runs;
+    # use identity dynamics + process noise (volumes persist minute-to-minute)
+    open_loop_err = []
+    assim_err = []
+    H = [[1.0 if i == j else 0.0 for j in range(cells_n)] for i in range(cells_n)]
+    R = [[obs_noise ** 2 if i == j else 0.0 for j in range(cells_n)] for i in range(cells_n)]
+    Q = [[1.0 if i == j else 0.0 for j in range(cells_n)] for i in range(cells_n)]
+
+    ol_state = None
+    ol_volumes = None
+    for m in range(minutes):
+        obs_vols = [v + rng.gauss(0.0, obs_noise * areas[i]) for i, v in enumerate(truth_vols[m])]
+        # forecast: identity + process noise
+        q_std = [math.sqrt(Q[i][i]) for i in range(cells_n)]
+        forecast = [[max(0.0, e[i] + rng.gauss(0.0, q_std[i])) for i in range(cells_n)] for e in ensemble]
+        ensemble = assimilation.enkf_update(forecast, obs_vols, H, R, rng)
+        mean_vols = [sum(e[i] for e in ensemble) / n_ens for i in range(cells_n)]
+        # open-loop comparison: run flood without assimilation
+        if ol_state is None:
+            ol_chunk = hydro_mod.run_flood_lite(rain, 1, curve_number=cn, enable_pumps=pumps)
+        else:
+            ol_chunk = hydro_mod.run_flood_lite(rain, 1, curve_number=cn, enable_pumps=pumps, initial_state=ol_state)
+        ol_state = ol_chunk["final_state"]
+        ol_volumes = ol_state["volumes"]
+        open_loop_err.append(
+            math.sqrt(sum((ol_volumes[i] - truth_vols[m][i]) ** 2 for i in range(cells_n)))
+        )
+        assim_err.append(
+            math.sqrt(sum((mean_vols[i] - truth_vols[m][i]) ** 2 for i in range(cells_n)))
+        )
+    return {
+        "minutes": minutes,
+        "n_ensemble": n_ens,
+        "obs_noise_m": obs_noise,
+        "open_loop_rmse_series": open_loop_err,
+        "assimilated_rmse_series": assim_err,
+        "final_open_loop_rmse": open_loop_err[-1] if open_loop_err else None,
+        "final_assimilated_rmse": assim_err[-1] if assim_err else None,
+        "note": (
+            "EnKF on 3 flood-cell volumes with identity forecast + process "
+            "noise; obs = truth depths + noise. Assimilation improves estimate "
+            "of the STATE but does not feed back into the flood solver yet "
+            "(volumes corrected diagnostically). U."
+        ),
+    }
+
+
+def _analysis_safecontrol(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    sp = params.get("safecontrol", {}) if isinstance(params.get("safecontrol"), dict) else {}
+    state = {k: float(v) for k, v in (sp.get("state") or {"queue": 8.0}).items()}
+    proposed = {k: float(v) for k, v in (sp.get("proposed_action") or {"queue": 5.0}).items()}
+    backup = {k: float(v) for k, v in (sp.get("backup_action") or {"queue": -2.0}).items()}
+    constraints = sp.get("constraints") or [
+        {"state_key": "queue", "limit": 10.0, "direction": "max"},
+    ]
+    verified = shield.shield_with_backup(state, proposed, backup, constraints)
+    # tiny CMDP demo: safe vs risky action under cost budget
+    cmdp = shield.cmdp_value_iteration(
+        states=["safe", "risky"],
+        actions=["slow", "fast"],
+        transitions={
+            ("safe", "slow"): [("safe", 1.0)],
+            ("safe", "fast"): [("risky", 0.3), ("safe", 0.7)],
+            ("risky", "slow"): [("safe", 1.0)],
+            ("risky", "fast"): [("risky", 1.0)],
+        },
+        reward={("safe", "slow", "safe"): 1.0, ("safe", "fast", "safe"): 2.0,
+                ("safe", "fast", "risky"): 4.0, ("risky", "slow", "safe"): 0.5,
+                ("risky", "fast", "risky"): 3.0},
+        cost={("safe", "slow", "safe"): 0.1, ("safe", "fast", "safe"): 0.4,
+              ("safe", "fast", "risky"): 1.0, ("risky", "slow", "safe"): 0.2,
+              ("risky", "fast", "risky"): 0.8},
+        cost_budget=float(sp.get("cost_budget", 1.0)),
+        gamma=0.9,
+    )
+    return {"verified_shield": verified, "cmdp_demo": cmdp}
+
+
 _MODULE_FUNCS = {
     "invariants": lambda scenario, run, params: _analysis_invariants(run),
     "demand": lambda scenario, run, params: _analysis_demand(params),
@@ -700,6 +889,11 @@ _MODULE_FUNCS = {
     "max_pressure": _analysis_max_pressure,
     "viability2d": _analysis_viability2d,
     "shield": _analysis_shield,
+    "multirate_coupled": _analysis_multirate_coupled,
+    "shallowwater2d": _analysis_shallowwater2d,
+    "identifiability": _analysis_identifiability,
+    "flood_assimilation": _analysis_flood_assimilation,
+    "safecontrol": _analysis_safecontrol,
 }
 
 

@@ -31,6 +31,11 @@ const VALID_MODULES = new Set([
   "max_pressure",
   "viability2d",
   "shield",
+  "multirate_coupled",
+  "shallowwater2d",
+  "identifiability",
+  "flood_assimilation",
+  "safecontrol",
 ]);
 
 function validateModules(value: unknown): string[] {

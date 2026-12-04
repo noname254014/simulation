@@ -445,6 +445,7 @@ def _simulate_ctm(
     cell_length_m: float,
     buffer_origin_demand: bool = False,
     initial_counts: list[float] | None = None,
+    initial_origin_queue: float = 0.0,
     capacity_factor_schedule: Sequence[Sequence[float]] | None = None,
     speed_factor_schedule: Sequence[Sequence[float]] | None = None,
     receiving_enabled_schedule: Sequence[Sequence[bool]] | None = None,
@@ -483,8 +484,10 @@ def _simulate_ctm(
         for count, cell in zip(counts, cells)
     ):
         raise ValueError("Initial CTM counts must fit each cell's storage.")
-    initial_inventory = sum(counts)
-    origin_queue = 0.0
+    if not math.isfinite(initial_origin_queue) or initial_origin_queue < 0:
+        raise ValueError("initial_origin_queue must be a non-negative finite number.")
+    initial_inventory = sum(counts) + initial_origin_queue
+    origin_queue = initial_origin_queue
     cumulative_demand = 0.0
     total_inflow = 0.0
     total_outflow = 0.0

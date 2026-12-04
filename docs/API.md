@@ -56,7 +56,7 @@ Khi `REDIS_URL` được cấu hình, các sự kiện được publish qua chan
 ```json
 {
   "inputs": { "...các trường ScenarioRequest như /scenarios..." },
-  "modules": ["invariants", "demand", "assignment", "signals", "flood2d", "resilience", "monte_carlo", "metrics", "nsga2", "mms", "stackelberg", "sir", "coupled_demand", "multirate", "equilibrium", "chemistry", "assimilation", "shallowwater", "power_dispatch", "max_pressure", "viability2d", "shield"],
+  "modules": ["invariants", "demand", "assignment", "signals", "flood2d", "resilience", "monte_carlo", "metrics", "nsga2", "mms", "stackelberg", "sir", "coupled_demand", "multirate", "equilibrium", "chemistry", "assimilation", "shallowwater", "power_dispatch", "max_pressure", "viability2d", "shield", "multirate_coupled", "shallowwater2d", "identifiability", "flood_assimilation", "safecontrol"],
   "params": { "monte_carlo": {"n_runs": 4}, "metrics": {"observed": [...], "simulated": [...]} }
 }
 ```
