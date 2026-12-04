@@ -132,6 +132,7 @@ Nguồn: v2 §III.4 và tài liệu nghiên cứu 6d18f793; cột “Giá trị 
 | Metro | discrete-event | không đều | hàng đợi sự kiện, đồng bộ mỗi $\Delta\tau$ | next-event | – | T1 (P6) |
 | Mưa → ngập (Flood-lite) | ODE + bảo toàn thể tích | 0.1 s (PDE đầy đủ) | mưa 300 s; ngập mỗi $\Delta\tau$ | cân bằng thể tích từng ô | bảo toàn thể tích (INV-08) | T1 |
 | Diffusive-wave 2D | PDE parabolic | $\Delta x^2$-scale | bước thích nghi | hiện/ẩn | bước thích nghi (§7.5) | T2 |
+| Saint-Venant 2-D (module phân tích) | PDE hyperbolic bảo toàn | CFL đa hướng | bước thích nghi theo tổng tốc độ sóng x/y | hydrostatic reconstruction + Rusanov split x/y | CFL ≤ 0.5; kiểm tra độ sâu dương và bảo toàn khối lượng | T2/U, chưa ghép vòng `run_scenario` |
 | Lưới điện | đại số (giải lại khi đổi) | 0.001–0.02 s (EMT) / phút | giải lại khi tải/topology đổi | DC: giải tuyến tính | điều kiện hội tụ Newton (AC) | T2 |
 | Dân cư/hành vi | ABM ngẫu nhiên | 10–60 s | $\Delta\tau$ | cập nhật theo đàn | – | T1 (P6) |
 | Hiểm họa (HAZ), tổn thương tài sản (VUL), viễn thông (TEL) | trường cưỡng bức; hàm tra bảng; đại số | phút | $\Delta\tau=60$ s (U đến BM-SIM-05) | tra bảng và đại số | đơn điệu hư hại (INV-18) | T2-SP (P11) |
@@ -385,6 +386,8 @@ procedure WATERFILL(caps c[1..m], weights p[1..m], total T):       # max–min c
 | `signal`, chế độ **average** (mặc định) | $Q_i\leftarrow\gamma_iQ_i$ với $\gamma_i=g_i/C$ (DAT-SIG-03) | $g_i,C$ từ §5 | T |
 | `signal`, chế độ **explicit** | $\gamma_i(t_k)=\lvert\,G_i\cap[t_k,t_k+\Delta t_c)\rvert/\Delta t_c$ (tỉ lệ xanh trong bước con) | kế hoạch pha, offset (DAT-SIG-01/02) | T |
 
+**Implementation note (Batch-28, chưa kiểm chứng):** run_scenario nhận node_controls theo ID nút của mạng demo. Bỏ qua trường này tương đương none; stop dùng stop_factor (mặc định 0.55, nhãn U); signal/average nhận tỉ lệ xanh theo từng cạnh vào; signal/explicit nhận chu kỳ, offset và các khoảng xanh theo giây. Solver tích phân phần giao xanh chính xác trên từng bước 5 s rồi nhân cung gửi vào nút. Mạng demo hiện có một cạnh vào ở mỗi junction, nên chỉ bao phủ một approach/nút; không cho đặt điều khiển tại biên của micro_link_id. PTT và topology nhiều approach có ghép pha vẫn còn mở.
+
 Chế độ **average** cho năng lực trung bình đúng nhưng **không** cho hiệu ứng pha/offset; kịch bản có phối hợp/làn sóng xanh (SCN-004) **PHẢI** dùng **explicit** (cờ `signal_mode` ở biên dịch kịch bản). Cấp xanh phân số trong bước con đảm bảo tổng năng lực một chu kỳ bằng đúng $g/C$: ví dụ $C=90$ s, $g=27$ s, 1800 PCU/h/làn ⇒ 540 PCU/h/làn; bước con $[25,30)$ s chồng $2$ s lên xanh $[0,27)$ ⇒ $\gamma=0.40$ **(C)**. Trễ tín hiệu ở chế độ average được cộng vào chi phí cạnh cho ASG bằng độ trễ đều Webster (§5.3).
 
 #### 3.4.3 Nạp luồng theo tuyến (path-to-turning, PTT)
@@ -401,9 +404,9 @@ Mẫu số bằng $0$ ⇒ cạnh không có luồng, $\beta$ để mặc định
 
 IMP (§8) cung cấp $\phi_q=$ `cap_factor` và $\phi_v=$ `speed_factor` $\in[0,1]$ (DAT-IMP-01/02), `passable` (DAT-IMP-03). NET đặt `status`, `cap_eff` (DAT-NET-10/11). Tham số hiệu dụng của ô:
 
-$$v_f'=\phi_v\,v_f,\qquad q_{\max}'=\phi_q\,q_{\max},\qquad \rho_c'=\frac{q'_{\max}}{v_f'}=\frac{\phi_q}{\phi_v}\,\rho_c,\qquad w'=\frac{q'_{\max}}{\rho_j-\rho_c'}.$$
+$$v_f'=\max(\phi_v v_f,v_{\min}),\qquad q_{\max,raw}'=\phi_q q_{\max},\qquad \rho_{c,raw}'=\frac{q_{\max,raw}'}{v_f'},\qquad q_{\max}'=\min(q_{\max,raw}',0.8v_f'\rho_j),\qquad \rho_c'=\frac{q_{\max}'}{v_f'},\qquad w'=\frac{q_{\max}'}{\rho_j-\rho_c'}.$$
 
-**Quy tắc thiết kế (U; kiểm bằng TST-UNIT-03 và TST-UNIT-08):** IMP **PHẢI** giữ $\phi_q\le\phi_v$ (năng lực giảm ít nhất bằng tốc độ). Khi đó $\rho_c'\le\rho_c\le\rho_j/2$ nên FD hiệu dụng vẫn hợp lệ ($w'\le v_f'$, §3.2) và CFL không xấu đi. Vi phạm ⇒ E-SIM-012 (ngoài miền hợp lệ). **Phòng thủ:** nếu dữ liệu đưa vào vẫn có $\rho_c'>0.8\rho_j$ thì kẹp $\rho_c'=0.8\rho_j$ và đặt lại $q'_{\max}=v_f'\rho_c'$ (giữ FD lõm). Khi $\phi_v\to0$ thì tốc độ ô chạm sàn $v_{\min}$ (§3.9). `passable=false` ⇒ cạnh được NET đặt `closed` (đóng chảy dần, §3.3.2). Thay đổi tham số chỉ có hiệu lực tại biên bước đồng bộ (G5).
+**Quy tắc thiết kế (U; kiểm bằng TST-UNIT-03 và TST-UNIT-08):** IMP **PHẢI** giữ $\phi_q\le\phi_v$, với $v_{\min}=0.5$ m/s theo §3.9. Vi phạm miền $[0,1]$ hoặc $\phi_q>\phi_v$ ⇒ từ chối bước/kịch bản với `E-SIM-012`. Nếu mật độ tới hạn hiệu dụng vượt $0.8\rho_j$, solver giới hạn $q'_{\max}$ theo công thức trên để giữ FD lõm; số ô-bước bị điều chỉnh được ghi trong `invariants.inv_02_dynamic_fd_adjusted_cell_steps` và `warning_codes` có `E-SIM-012`. Với FD nền hợp lệ ($\rho_c\le\rho_j/2$) và hệ số thỏa $\phi_q\le\phi_v$, nhánh clamp thường không cần dùng; đây là phòng thủ cho cấu hình nền bất thường. `passable=false` ⇒ cạnh được NET đặt `closed` (đóng chảy dần, §3.3.2). Thay đổi tham số chỉ có hiệu lực tại biên bước đồng bộ (G5).
 
 ### 3.6 Xe máy, đơn vị PCU và giới hạn của mô hình đồng nhất
 
@@ -515,6 +518,18 @@ EXIT (vùng vi mô → hạ lưu macro), mỗi bước con:
 Ký hiệu: $Q_{\text{entry}}$ năng lực cửa vào [PCU/bước]; $S_{\text{up}}$ cung của ô macro thượng lưu; $g_{\text{entry}}$ khoảng cách từ cửa vào tới đuôi xe vi mô sau cùng [m] (cả cạnh nếu vùng rỗng); $v_{\text{ins}}$ vận tốc chèn; $R_{\text{down}}$ cầu thu nhận của ô macro hạ lưu; $\overline{\mathrm{PCE}}$ trung bình theo cơ cấu (§3.6); $\mathrm{PCE}_{\max}$ lớn nhất trong các loại xe.
 
 Thiết kế này (U) bảo đảm: không xe nào bị tạo/hủy; lấy mẫu loại xe tái lập được (luồng RNG `DAT-PRM-15`); không vượt cầu thu nhận của macro. **Kiểm thử:** TST-UNIT-04 gồm ca bảo toàn qua biên (dư $\le10^{-9}$ PCU) và ca vùng đầy/trống; TST-INV-01 chạy trên ca có focus zone. Ngân sách: số xe vi mô $\le$ `micro_vehicle_cap`; vượt ⇒ E-SIM-007 (từ chối bật hoặc thu nhỏ vùng).
+
+#### 3.7.4 Ánh xạ vào implementation hiện tại (Batch-22, U/chưa kiểm chứng)
+
+Trong cây local full-stack, `backend/python/simulator.py` có thể bỏ ô CTM của đúng một cạnh interior rồi thay bằng `advance_micro_bridge` từ `microbridge.py`. Chọn cạnh qua `micro_link_id` (`edge-02` hoặc `edge-03` trong mạng demo); không có chọn vùng tự động. Mạng demo chỉ cho phép một tuyến vào và một tuyến ra ở hai biên focus zone.
+
+- **Đơn vị:** chỉ `CAR`, PCE = 1; một xe vi mô tương đương một PCU. Tham số IDM lấy từ `DEFAULT_IDM`, `v0` lấy tốc độ tự do của cạnh; bước CTM hiện là 5 s, IDM chia substep không quá 0.5 s. MOBIL đổi làn vẫn bật cho cạnh nhiều làn.
+- **Vào:** `S_up` từ sending CTM; lưu lượng vào không vượt `min(S_up, Q_match·Δt/3600)` và bộ đệm `entry_queue_pcu` giữ phần PCU lẻ dưới 1 cho tới khi chèn được xe có khoảng hở. Phần được chấp nhận chính là outflow của ô macro thượng lưu.
+- **Ra:** số xe rời vùng là số nguyên, không vượt `floor(min(R_down, Q_match·Δt/3600))`; PCU tương ứng được cộng vào receiving của ô CTM hạ lưu. Làm tròn theo xe nguyên có thể để dư receiving nhỏ hơn 1 PCU mỗi bước; chưa có token-bucket để chuyển phần dư qua bước sau.
+- **Ghép năng lực:** $Q_{match}=\min(\phi_q Q_{CTM},Q_{IDM}(v_0\phi_v))$ trên mỗi làn; công thức IDM capacity được tìm bằng golden-section trên đường cân bằng. Nếu cạnh đóng, đầu vào/ra bị khóa và xe hiện có được dừng, không xóa khỏi inventory. Chênh capacity và jam density CTM–IDM được trả ở `micro_coupling`; ngưỡng ±10% của đặc tả hiện **chưa** là điều kiện từ chối run.
+- **Bảo toàn và output:** kiểm riêng residual vùng vi mô và toàn mạng mỗi bước; inventory gồm xe, buffer cửa vào, các ô CTM và hàng đợi gốc. `series[].link_speeds_kmh`, `series[].link_cells_counts` và `link_series[].links[]` vẫn có trạng thái của cạnh vi mô; kết quả có `micro_coupling` và `inv_01_micro_bridge_*`.
+
+Giới hạn: geometry/nhu cầu/mọi tham số vẫn synthetic; không có xe máy, PCE đa lớp, route của từng xe, ngân sách `micro_vehicle_cap`/cơ chế tự hạ độ phân giải, hoặc chọn focus-zone theo bất định. Trạng thái xe vi mô chưa được checkpoint qua `multirate_coupled`; API từ chối tổ hợp đó. Nhánh code Batch-22 chưa chạy test/build hay kiểm chứng runtime; vì vậy chưa coi TST-UNIT-04/TST-INV-01 là đã đạt, không đổi điểm §3 hoặc P_math trước khi có kiểm chứng. Không dùng kết quả cho điều hành giao thông.
 
 ### 3.8 Nhu cầu đi lại (MOD-DEM)
 
@@ -1057,7 +1072,38 @@ Tổng: vào (runoff) 93.8810 m³; thoát cống 34.8818 m³; ra biên 11.3274 m
 
 **Hạn chế đã biết (U).** Không có nước dềnh ngược: nước không chảy ngược lên dốc dù ô hạ lưu đầy; không có quán tính; đường đi một hướng (D8) nên không phân nhánh qua ô; không có nhà/tường chắn; độ sâu là trung bình ô ⇒ lệch so với mặt phố (H5). Vì vậy Flood-lite chỉ dùng làm **proxy độ sâu cho vòng RE:ACT**; kết luận định lượng về độ sâu thật cần T2 và hiệu chuẩn (TST-VAL-03).
 
-### 7.5 Ngập khuếch tán 2D, quán tính cục bộ và bước thời gian thích nghi (T2)
+### 7.5 Ngập 2-D: diffusive-wave, quán tính cục bộ và Saint-Venant (T2)
+
+**Phân biệt đặc tả với solver SWE trong backend.** Các công thức diffusive-wave/quán tính cục bộ dưới đây mô tả lựa chọn T2 của thiết kế flood-grid. Module phân tích `backend/python/shallowwater2d.py` có solver Saint-Venant 2-D riêng (`POST /api/v1/analysis`); module này chưa thay thế `run_flood_lite`, chưa được ghép tự động vào `run_scenario` và không nhận CRS/DEM từ `viewer_map.json`. Trang Analysis có thể chuyển trường độ sâu Cartesian cục bộ sang Cesium để xem hình thái quanh neo synthetic; đó không phải định vị địa lý hoặc kiểm định thực địa.
+
+**Saint-Venant 2-D bảo toàn.** Trạng thái bảo toàn theo diện tích là $U=(h,hu,hv)^T$, với $h$ (m), $u,v$ (m/s), đáy $z$ (m), mặt nước $\eta=z+h$ và $g=9.81$ m/s²:
+
+$$\partial_tU+\partial_xF_x(U)+\partial_yF_y(U)=S_b,\quad
+F_x=\begin{pmatrix}hu\\ hu^2+\tfrac12gh^2\\ huv\end{pmatrix},\quad
+F_y=\begin{pmatrix}hv\\ huv\\ hv^2+\tfrac12gh^2\end{pmatrix},\quad
+S_b=\begin{pmatrix}0\\-gh\,\partial_xz\\-gh\,\partial_yz\end{pmatrix}.$$
+
+**Cưỡng bức và ma sát tùy chọn.** Solver nhận mưa $r_i(t)$ và thấm $i_i(t)$ theo không gian và thời gian, đơn vị m/s (API nhập mm/h, chia $3.6\times10^6$), cùng hệ số nhám Manning đều $n\in[0.01,0.15]$. Nguồn giữ hằng từng đoạn thời gian: `rainfall_schedule` và `infiltration_schedule` là danh sách `{time_s, mm_per_hour}`, phải bắt đầu ở $t=0$, thời điểm tăng nghiêm ngặt và không vượt $t_{end}$; `mm_per_hour` có thể là scalar hoặc trường row-major dài $n_xn_y$. Khi có schedule, nó thay thế tham số nguồn tĩnh tương ứng. Không có schedule thì scalar hoặc trường `rainfall_mm_per_hour`/`infiltration_mm_per_hour` được giữ hằng trong run. Với $\mathbf q=(hu,hv)$, phương trình tại ô $i$ có thêm
+
+$$S_{r,i,f}=\begin{pmatrix}r-i\\-i u-g n^2\dfrac{|\mathbf q|hu}{h^{7/3}}\\-i v-g n^2\dfrac{|\mathbf q|hv}{h^{7/3}}\end{pmatrix},$$
+
+trong đó $n$ bỏ qua nếu không truyền vào; mưa được giả định rơi với động lượng ngang bằng 0. Bước thời gian bị chặn tại breakpoint gần nhất của schedule, do đó không bước qua thời điểm đổi nguồn; trong mỗi đoạn, mưa thêm $r_i\Delta t$, thấm bị chặn bởi lượng nước sẵn có sau mưa và lấy đi động lượng theo tỷ lệ độ sâu. Số hạng Manning được tích phân bán ẩn $\mathbf q^{n+1}=\mathbf q^*/(1+g n^2|\mathbf q^*|\Delta t/h^{7/3})$ để tránh giới hạn thời gian tường minh do ma sát. Mô hình thấm là loss theo tốc độ đầu vào từng đoạn, không phải Green–Ampt hay mô hình ẩm đất; lịch nguồn vẫn là forcing tổng hợp, không phải số đo mưa/thấm.
+
+Lưới đều lưu `bed_elevation_m` theo thứ tự hàng (y) rồi cột (x), dài đúng $n_xn_y$. Ở mặt giữa hai ô, hydrostatic reconstruction lấy $z^*=\max(z_L,z_R)$, $h^*_K=\max(0,\eta_K-z^*)$, sau đó dùng flux Rusanov và hiệu chỉnh áp suất riêng cho phía trái/phải. Điều này ghép thông lượng mặt với số hạng độ dốc đáy để nghiệm hồ tĩnh ($\eta$ không đổi, $u=v=0$) không tự phát sinh dòng chảy trên đáy bậc thang. Điều kiện biên là tường kín phản xạ vận tốc pháp tuyến bằng trạng thái ghost: thông lượng khối lượng qua biên bằng 0, áp suất biên vẫn tác dụng lên động lượng.
+
+**Bước thời gian và trạng thái khô.** Không có mưa, mỗi bước dùng tốc độ sóng lớn nhất $a_x=|u|+\sqrt{gh}$, $a_y=|v|+\sqrt{gh}$:
+
+$$\Delta t=\min\!\left(t_{end}-t,\frac{CFL}{\max_i(a_{x,i}/\Delta x+a_{y,i}/\Delta y)}\right),\qquad 0<CFL\le0.5.$$
+
+Khi có mưa, code tìm $\Delta t$ bằng chia đôi để thỏa cận bảo thủ dùng tốc độ mưa cực đại $r_{max}$ trên lưới
+
+$$\Delta t\left[A_{max}+\left(\frac1{\Delta x}+\frac1{\Delta y}\right)\sqrt{g(h_{max}+r_{max}\Delta t)}\right]\le CFL,$$
+
+với $A_{max}=\max_i(|u_i|/\Delta x+|v_i|/\Delta y)$. Cận dùng vận tốc hiện tại, độ sâu cực đại dự báo sau mưa và bỏ qua phần giảm độ sâu do thấm nên không đánh giá thấp tốc độ sóng do nguồn mưa.
+
+Hai sweep Rusanov theo x rồi y dùng bản chụp trạng thái tại đầu mỗi sweep. Ô có $h\le10^{-4}$ m được coi là khô và đặt $hu=hv=0$; độ sâu nhỏ âm đến $10^{-12}$ m chỉ được kẹp về 0 và ghi vào `positivity_correction_m3`, âm lớn hơn làm mô phỏng dừng lỗi. Cân bằng thể tích kiểm theo $V_f^{exp}=V_0+V_{rain}-V_{infil}$; `mass_balance_error_m3` (đồng thời là `mass_error_m3`) bằng $V_f-V_f^{exp}$, còn `volume_change_m3` giữ độ biến thiên thô $V_f-V_0$. Kết quả cũng trả CFL thực đo, số bước, số ô ướt, độ sâu/vận tốc cuối và sai số tốc độ lớn nhất của ca hồ tĩnh. Lưới tối đa 40.000 ô, bước lưới từ 1 mm trở lên, $t_{end}\le3600$ s và ngân sách 20 triệu lượt ô cho hai sweep nhằm tránh yêu cầu chạy quá lớn.
+
+**Cách gọi và phạm vi.** `params.shallowwater2d` nhận `nx`, `ny`, `dx`, `dy`, `h_left`, `h_right`, `split_x`, `t_end`, `cfl`, `sample_every`, `bed_elevation_m`, `initial_surface_elevation_m`, `include_depth_snapshots`, `manning_n`, các nguồn tĩnh `rainfall_mm_per_hour`/`infiltration_mm_per_hour` và các schedule tương ứng. Giá trị nguồn thuộc [0,1000] mm/h; trường không gian là mảng row-major dài $n_xn_y$; schedule có tối đa 512 sự kiện, tổng tối đa 250.000 giá trị đã mở rộng trên mỗi schedule, và sự kiện đầu tại $t=0$. Thấm mỗi bước không vượt lượng nước sẵn có. Truyền `initial_surface_elevation_m` tạo điều kiện hồ tĩnh $h_i=\max(0,\eta_0-z_i)$; bỏ trường này thì solver chạy dam-break theo trục x. Khi `include_depth_snapshots=true`, mỗi snapshot trả `depths_m` (mảng phẳng hàng-trước-cột-sau) để frontend có thể dựng trường độ sâu; tổng dữ liệu bị chặn ở 250.000 giá trị. Trang Analysis có nút chuyển payload sang Cesium; viewer đặt tâm lưới quanh neo synthetic trong `viewer_map.json`, gộp tối đa 50×50 ô để hiển thị và cho phép tua snapshot. Phép đặt này chỉ phục vụ hình ảnh, không tạo ra georeference có căn cứ; `run_scenario` cũng chưa dùng solver SWE. Chưa có nạp DEM, nội suy địa lý, Coriolis, nguồn cống/bơm, hiệu chuẩn, nghiệm chuẩn wet/dry hay kiểm định với quan trắc. Vì vậy không dùng kết quả synthetic này làm dự báo ngập thực tế.
 
 **Diffusive wave (nguồn v2 §7.3: Bates–De Roo 2000; Hunter et al. 2005; T).** Với mặt nước $\eta_i=z_i+h_i$, độ sâu dòng chảy giữa hai ô $h_{flow}=\max(\eta_i,\eta_j)-\max(z_i,z_j)$ và bề rộng tiếp xúc $W$:
 

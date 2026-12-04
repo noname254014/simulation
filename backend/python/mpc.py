@@ -74,3 +74,78 @@ def mpc_control(
         "objective": best[0],
         "note": "Brute-force MPC, single-step; U simplification of §11.4.",
     }
+
+
+def mpc_receding_horizon(
+    depths: list[float],
+    inflows_schedule: list[list[float]],
+    areas: list[float],
+    pump_capacity: float,
+    dt: float,
+    horizon: int = 6,
+    n_controlled: int = 1,
+    action_levels: tuple[float, ...] = (0.0, 1.0),
+    max_depth: float = 1.0,
+) -> dict[str, Any]:
+    """Closed-loop MPC (spec 11.4): re-plan every control step, apply only
+    the first action, advance one step, repeat for len(inflows_schedule).
+
+    inflows_schedule[t] is the predicted per-cell inflow vector for step t
+    (perfect-forecast demonstrator, U). Returns applied actions, realized
+    depth trajectory and per-step objectives.
+    """
+    n = len(depths)
+    if n_controlled > n:
+        raise ValueError("n_controlled exceeds cells")
+    if not inflows_schedule:
+        raise ValueError("inflows_schedule must be non-empty.")
+    if any(len(row) != n for row in inflows_schedule):
+        raise ValueError("inflows_schedule rows must match n cells.")
+
+    d = list(depths)
+    traj = [list(d)]
+    applied = []
+    objectives = []
+    for t, inflow_t in enumerate(inflows_schedule):
+        # predicted inflows over the horizon starting at t
+        future = [inflow_t] + [
+            inflows_schedule[min(t + k, len(inflows_schedule) - 1)]
+            for k in range(1, horizon)
+        ]
+        # evaluate each constant-action combo over the forecast directly
+        # (constant action over horizon, first action applied each step)
+        best = None
+        for combo in itertools.product(action_levels, repeat=n_controlled):
+            actions = [0.0] * n
+            for i, frac in enumerate(combo):
+                actions[i] = frac * pump_capacity
+            dd = list(d)
+            cost = 0.0
+            for k, infl in enumerate(future):
+                dd = [
+                    max(0.0, dd[i] + (infl[i] - actions[i]) * dt / areas[i])
+                    for i in range(n)
+                ]
+            cost = sum(dd[i] * areas[i] for i in range(n))
+            cost += 1e6 * sum(
+                max(0.0, dd[i] - max_depth) ** 2 * areas[i] for i in range(n)
+            )
+            if best is None or cost < best[0]:
+                best = (cost, list(actions))
+        act = best[1]
+        applied.append(act)
+        objectives.append(best[0])
+        d = [
+            max(0.0, d[i] + (inflow_t[i] - act[i]) * dt / areas[i])
+            for i in range(n)
+        ]
+        traj.append(list(d))
+
+    return {
+        "actions_per_step": applied,
+        "depth_trajectory": traj,
+        "objectives": objectives,
+        "final_depths": d,
+        "note": ("Closed-loop MPC with perfect inflow forecast (U); constant "
+                 "action over horizon, first action applied each step."),
+    }

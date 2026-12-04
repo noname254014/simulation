@@ -286,3 +286,68 @@ def naive_threshold_pump(
         "violates_vmax": max(vols) > vmax_m3 + 1e-9,
         "note": "Reactive threshold policy; may violate storage limit.",
     }
+
+
+def nelder_mead(
+    objective: Callable[[Sequence[float]], float],
+    x0: Sequence[float],
+    *,
+    step: float = 0.05,
+    max_iter: int = 200,
+    tol: float = 1e-8,
+) -> dict[str, Any]:
+    """Nelder-Mead simplex minimization (spec 11.3), deterministic.
+
+    Standard coefficients: reflection 1, expansion 2, contraction 0.5,
+    shrink 0.5. Returns best point/value and iteration count. U: initial
+    simplex built as x0 + step*e_i.
+    """
+    x0 = [float(v) for v in x0]
+    n = len(x0)
+    if n == 0 or max_iter < 1:
+        raise ValueError("x0 must be non-empty and max_iter >= 1.")
+
+    def f(x: Sequence[float]) -> float:
+        return float(objective(x))
+
+    simplex = [list(x0)] + [[x0[j] + (step if j == i else 0.0) for j in range(n)] for i in range(n)]
+    vals = [f(x) for x in simplex]
+
+    for it in range(1, max_iter + 1):
+        order = sorted(range(n + 1), key=lambda i: vals[i])
+        simplex = [simplex[i] for i in order]
+        vals = [vals[i] for i in order]
+        if max(abs(vals[i] - vals[0]) for i in range(1, n + 1)) <= tol:
+            break
+        centroid = [sum(simplex[i][j] for i in range(n)) / n for j in range(n)]
+        worst = simplex[n]
+        xr = [centroid[j] + (centroid[j] - worst[j]) for j in range(n)]
+        fr = f(xr)
+        if vals[0] <= fr < vals[n - 1]:
+            simplex[n], vals[n] = xr, fr
+            continue
+        if fr < vals[0]:
+            xe = [centroid[j] + 2.0 * (xr[j] - centroid[j]) for j in range(n)]
+            fe = f(xe)
+            simplex[n], vals[n] = (xe, fe) if fe < fr else (xr, fr)
+            continue
+        if fr < vals[n]:
+            xc = [centroid[j] + 0.5 * (xr[j] - centroid[j]) for j in range(n)]
+        else:
+            xc = [centroid[j] + 0.5 * (worst[j] - centroid[j]) for j in range(n)]
+        fc = f(xc)
+        if fc < min(fr, vals[n]):
+            simplex[n], vals[n] = xc, fc
+            continue
+        for i in range(1, n + 1):
+            simplex[i] = [simplex[0][j] + 0.5 * (simplex[i][j] - simplex[0][j]) for j in range(n)]
+            vals[i] = f(simplex[i])
+
+    best_i = min(range(n + 1), key=lambda i: vals[i])
+    return {
+        "x_best": simplex[best_i],
+        "f_best": vals[best_i],
+        "iterations": it,
+        "method": "nelder-mead",
+        "note": "Deterministic derivative-free simplex (spec 11.3); U initial step.",
+    }

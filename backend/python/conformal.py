@@ -66,3 +66,48 @@ def evaluate_coverage(
         "mean_width": sum(widths) / len(widths),
         "n": len(intervals),
     }
+
+
+def aci_update(
+    alpha_t: float,
+    miscovered: bool,
+    alpha_target: float = 0.1,
+    gamma: float = 0.01,
+) -> float:
+    """Adaptive Conformal Inference step (Gibbs & Candes 2021, §15).
+
+    alpha_{t+1} = alpha_t + gamma * (alpha_target - err_t), clipped to
+    [1e-4, 0.5]; err_t = 1 when the observation fell outside the interval
+    (miscoverage), else 0. Under distribution shift ACI keeps long-run
+    miscoverage near alpha_target.
+    """
+    if not (0.0 < alpha_target < 1.0) or gamma <= 0:
+        raise ValueError("bad ACI parameters.")
+    err = 1.0 if miscovered else 0.0
+    return min(0.5, max(1e-4, alpha_t + gamma * (alpha_target - err)))
+
+
+def aci_trajectory(
+    yhat: list[float],
+    q_hat: list[float],
+    truths: list[float],
+    alpha0: float = 0.1,
+    alpha_target: float = 0.1,
+    gamma: float = 0.01,
+) -> dict[str, Any]:
+    """Roll ACI over a stream; returns alpha path and empirical coverage."""
+    if not (len(yhat) == len(q_hat) == len(truths)) or not yhat:
+        raise ValueError("mismatched or empty streams")
+    alpha = alpha0
+    alphas = []
+    misses = 0
+    for yh, q, y in zip(yhat, q_hat, truths):
+        lo, hi = predict_interval(yh, q)
+        miss = not (lo <= y <= hi)
+        misses += int(miss)
+        alphas.append(alpha)
+        alpha = aci_update(alpha, miss, alpha_target, gamma)
+    return {"alpha_path": alphas, "final_alpha": alpha,
+            "empirical_miscoverage": misses / len(yhat),
+            "target": alpha_target,
+            "note": "ACI online adaptation; marginal coverage under shift U."}

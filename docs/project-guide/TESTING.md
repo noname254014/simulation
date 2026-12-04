@@ -22,7 +22,7 @@ Chạy tại repository root (Windows PowerShell):
 | Build | `npm run build` | pass |
 | Typecheck | `npm run typecheck` | pass |
 | API integration test | `npm test` | pass (cần MongoDB; DB `*_test` ngẫu nhiên) |
-| Python full suite | `cd backend/python; python -m unittest discover -s tests -p "test_*.py"` | pass — 211 tests |
+| Python full suite | `cd backend/python; python -m unittest discover -s tests -p "test_*.py"` | pass — 318 tests |
 | Python suite cốt lõi (nhanh) | `python -m unittest tests.test_auth_database tests.test_simulator tests.test_hydrology tests.test_impact tests.test_server tests.test_source_inventory tests.test_internal_simulator -v` | pass |
 | Dev smoke | `npm run dev` rồi `curl http://127.0.0.1:4000/api/v1/health` | pass (`database=connected, simulator=ok`) |
 | WS smoke | đăng ký → `ws://127.0.0.1:4000/ws` → chạy simulation | pass (nhận `run.started/completed`) |

@@ -194,6 +194,14 @@ export function ScenarioEditorPage() {
                                   block_minutes: 10,
                                 }
                               : null,
+                          rainfall_series:
+                            profile === "custom_series"
+                              ? draft.inputs.rainfall_series ?? null
+                              : null,
+                          rainfall_ingest_id:
+                            profile === "custom_series"
+                              ? draft.inputs.rainfall_ingest_id ?? null
+                              : null,
                         },
                       }),
                     );
@@ -201,8 +209,29 @@ export function ScenarioEditorPage() {
                 >
                   <option value="uniform">Mưa đều (mặc định)</option>
                   <option value="idf_alternating_block">IDF · khối xen kẽ</option>
+                  <option value="custom_series">custom_series · chuỗi phút tự nhập</option>
                 </select>
               </label>
+              {draft.inputs.rainfall_profile === "custom_series" && (
+                <label className="field field-span">
+                  <span>Ingest ID (16 ký tự hex)</span>
+                  <input
+                    type="text"
+                    maxLength={16}
+                    placeholder="vd: 8703552b4733753e — từ POST /internal/v1/ingest"
+                    value={draft.inputs.rainfall_ingest_id ?? ""}
+                    onChange={(event) =>
+                      updateInput(
+                        "rainfall_ingest_id",
+                        event.target.value === "" ? null : event.target.value,
+                      )
+                    }
+                  />
+                  <small className="field-hint">
+                    Series mưa theo phút đã ingest (kind=precipitation_series). Dữ liệu unverified_local — chưa hiệu chuẩn.
+                  </small>
+                </label>
+              )}
               {draft.inputs.rainfall_profile === "idf_alternating_block" && (
                 <div className="idf-fields">
                   <Notice tone="warning">
@@ -220,8 +249,20 @@ export function ScenarioEditorPage() {
           <section className="form-section">
             <div className="form-section-heading">
               <span className="step-badge">04</span>
-              <div><h2>Ghép nối & bơm</h2><p>Các tính năng thử nghiệm được tắt mặc định.</p></div>
+              <div><h2>Mô hình vi mô & ghép nối</h2><p>Đoạn vi mô dùng IDM/MOBIL cho xe CAR, mặc định tắt.</p></div>
             </div>
+            <label className="field">
+              <span>Đoạn tuyến chạy IDM/MOBIL</span>
+              <select
+                value={draft.inputs.micro_link_id ?? ""}
+                onChange={(event) => updateInput("micro_link_id", event.target.value || null)}
+              >
+                <option value="">Tắt, toàn tuyến dùng CTM</option>
+                <option value="edge-02">edge-02 · đoạn giữa tuyến</option>
+                <option value="edge-03">edge-03 · đoạn giữa tuyến</option>
+              </select>
+              <small className="field-hint">Ghép flux gửi/nhận theo PCU; tham số IDM hiện là giả định và cần hiệu chuẩn.</small>
+            </label>
             <div className="toggle-list">
               <label className="toggle-row">
                 <input

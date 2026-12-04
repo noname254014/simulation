@@ -81,6 +81,35 @@ class TestDemand(unittest.TestCase):
         out = demand.apply_scenario_factors([[10.0]], zone_factors=[2.0], global_factor=2.0)
         self.assertEqual(out[0][0], 3.0)  # clipped at 3
 
+    def test_time_profile_normalized(self):
+        p = demand.default_time_profile()
+        self.assertEqual(len(p), 24)
+        self.assertAlmostEqual(sum(p), 1.0, places=9)
+        self.assertGreater(max(p), min(p))
+
+    def test_profile_at_interpolates(self):
+        p = demand.default_time_profile()
+        self.assertAlmostEqual(demand.profile_at(p, 7.0), p[7], places=9)
+        mid = demand.profile_at(p, 7.5)
+        self.assertAlmostEqual(mid, (p[7] + p[8]) / 2, places=9)
+        with self.assertRaises(ValueError):
+            demand.profile_at(p, 24.0)
+
+    def test_demand_over_time_conserves_daily_total(self):
+        r = demand.demand_over_time([[100.0, 50.0], [50.0, 100.0]], pce_bar=1.0)
+        self.assertAlmostEqual(sum(r["total_veh_per_hour"]), 300.0, places=6)
+        self.assertEqual(len(r["hours"]), 24)
+        self.assertTrue(r["internal_trips_excluded_from_vkt"])
+
+    def test_calibrate_beta_recovers_spec_value(self):
+        r = demand.calibrate_beta(
+            [400.0, 600.0], [500.0, 500.0],
+            [[5.0, 15.0], [15.0, 5.0]], target_mean_cost=7.8054,
+        )
+        self.assertEqual(r["status"], "ok")
+        self.assertAlmostEqual(r["beta"], 0.1, places=2)
+        self.assertAlmostEqual(r["mean_cost_minutes"], 7.8054, places=3)
+
 
 class TestMetro(unittest.TestCase):
     def test_dwell_spec(self):
@@ -128,6 +157,65 @@ class TestMetro(unittest.TestCase):
         self.assertAlmostEqual(r["new_loads"][2], 6160.0, places=3)
         self.assertAlmostEqual(r["to_road_pax_per_hour"], 3600.0, places=3)
 
+    def test_simulate_metro_line_inv11(self):
+        r = metro.simulate_metro_line(
+            3, [120.0, 120.0], 300.0, 1200.0,
+            [2.0, 2.0, 0.5], [300.0, 300.0, 0.0], n_trains=4,
+        )
+        self.assertTrue(r["inv11"]["ok"])
+        self.assertAlmostEqual(
+            r["platform_waiting_pax"] + r["onboard_pax"] + r["exited_pax"],
+            r["entered_pax"], places=6,
+        )
+        self.assertEqual(r["per_station"][0]["visits"], 4)
+        self.assertGreater(r["per_station"][0]["queue_max_pax"], 0.0)
+
+    def test_simulate_metro_line_suspension_grows_queue(self):
+        base = metro.simulate_metro_line(
+            3, [120.0, 120.0], 300.0, 1200.0,
+            [2.0, 2.0, 0.5], [300.0, 300.0, 0.0], n_trains=4,
+        )
+        susp = metro.simulate_metro_line(
+            3, [120.0, 120.0], 300.0, 1200.0,
+            [2.0, 2.0, 0.5], [300.0, 300.0, 0.0], n_trains=4,
+            suspension=(0.0, 1e9, 1, 1),
+        )
+        self.assertTrue(susp["inv11"]["ok"])
+        self.assertGreater(
+            susp["per_station"][1]["queue_final_pax"],
+            base["per_station"][1]["queue_final_pax"],
+        )
+
+    def test_simulate_metro_line_validation(self):
+        with self.assertRaises(ValueError):
+            metro.simulate_metro_line(3, [120.0], 300.0, 1200.0, [1.0] * 3)
+        with self.assertRaises(ValueError):
+            metro.simulate_metro_line(3, [120.0, 120.0], 0.0, 1200.0, [1.0] * 3)
+
+    def test_kpi14_delayed_and_overload(self):
+        r = metro.station_kpi14(5000.0, 1.0, area_m2=1000.0)
+        # delayed = 5000 - 1.0*7200 -> 0; density 5 > 3 -> overload
+        self.assertEqual(r["delayed_pax_est"], 0.0)
+        self.assertTrue(r["overload"])
+        r2 = metro.station_kpi14(20000.0, 2.0, w_threshold_s=3600.0)
+        self.assertAlmostEqual(r2["delayed_pax_est"], 12800.0, places=6)
+
+    def test_dispatch_milp_spec_example(self):
+        r = metro.dispatch_frequencies(
+            [3600.0, 4500.0], [9000.0, 6000.0], 1200.0,
+            f_min=1, f_max=20, fleet_total=20,
+        )
+        self.assertEqual(r["status"], "optimal")
+        self.assertEqual(r["frequencies_per_hour"], [10, 10])
+        self.assertAlmostEqual(r["expected_wait_objective_pax_s_h"], 2970000.0, places=3)
+
+    def test_dispatch_milp_infeasible(self):
+        r = metro.dispatch_frequencies(
+            [3600.0], [50000.0], 1200.0,
+            f_min=1, f_max=10, fleet_total=10,
+        )
+        self.assertEqual(r["status"], "infeasible")
+
 
 class TestWaterQuality(unittest.TestCase):
     def test_deficit_positive(self):
@@ -164,6 +252,29 @@ class TestCascade(unittest.TestCase):
     def test_percolation(self):
         self.assertAlmostEqual(cascade.percolation_threshold_er(4.0), 0.25)
         self.assertIsNone(cascade.percolation_threshold_er(1.0))
+
+    def test_resilience_rc_index(self):
+        # 3-bus ring, symmetric injections -> symmetric flows
+        branches = [(0, 1, 1.0), (1, 2, 1.0), (2, 0, 1.0)]
+        from powergrid import dc_power_flow
+        pf = dc_power_flow(3, branches, {0: 1.0, 1: -0.5, 2: -0.5})
+        flows = pf["branch_flows"]
+        # tight ratings -> every outage overloads a neighbor -> R_c > 1
+        tight = [abs(f) * 0.55 + 1e-6 for f in flows]
+        r_tight = cascade.resilience_rc_index(3, branches, flows, tight)
+        self.assertGreater(r_tight["R_c"], 0.0)
+        self.assertTrue(all(r_tight["M"][i][i] == 0.0
+                            for i in range(3)))
+        # loose ratings -> no post-outage overload -> R_c = 0
+        loose = [abs(f) * 3.0 + 1e-3 for f in flows]
+        r_loose = cascade.resilience_rc_index(3, branches, flows, loose)
+        self.assertEqual(r_loose["R_c"], 0.0)
+        # zero-flow branch outage cannot propagate (LODF*0 = 0)
+        zf = [0.0, flows[1], flows[2]]
+        r_z = cascade.resilience_rc_index(3, branches, zf, tight)
+        self.assertEqual(r_z["children_per_branch"][0], 0)
+        self.assertEqual(r_z["M"][0][0] + sum(r_z["M"][l][0]
+                                             for l in range(3)), 0)
 
     def test_sir(self):
         r = cascade.sir_final_size(avg_degree=4.0, beta=0.5, gamma=0.1)
@@ -240,6 +351,31 @@ class TestMPC(unittest.TestCase):
         areas = [1000.0]
         r = mpc.mpc_control(depths, inflows, areas, pump_capacity=2.0, dt=60.0, horizon=3, max_depth=5.0)
         self.assertEqual(r["actions"][0], 0.0)
+
+    def test_receding_horizon_applies_first_action(self):
+        depths = [0.5, 0.5, 0.5]
+        sched = [[1.0] * 3] * 10
+        r = mpc.mpc_receding_horizon(
+            depths, sched, [10.0] * 3, pump_capacity=2.0, dt=1.0,
+            horizon=3, n_controlled=1,
+        )
+        self.assertEqual(len(r["actions_per_step"]), 10)
+        self.assertEqual(len(r["depth_trajectory"]), 11)
+        # controlled cell drains to 0, uncontrolled cells grow by 0.1/step
+        self.assertAlmostEqual(r["final_depths"][0], 0.0, places=6)
+        self.assertAlmostEqual(r["final_depths"][1], 1.5, places=6)
+
+
+class TestNelderMead(unittest.TestCase):
+    def test_converges_to_minimum(self):
+        import optimize
+        r = optimize.nelder_mead(
+            lambda x: (x[0] - 1.3) ** 2 + (x[1] + 0.7) ** 2,
+            [0.0, 0.0], max_iter=200,
+        )
+        self.assertAlmostEqual(r["x_best"][0], 1.3, places=2)
+        self.assertAlmostEqual(r["x_best"][1], -0.7, places=2)
+        self.assertLess(r["f_best"], 1e-6)
 
 
 class TestMonteCarlo(unittest.TestCase):

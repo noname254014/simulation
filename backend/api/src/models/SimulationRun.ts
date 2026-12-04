@@ -18,9 +18,28 @@ export interface EngineMetrics {
   [key: string]: number;
 }
 
+export interface TrafficLinkState {
+  id: string;
+  closed: boolean;
+  density_pcu_per_km_per_lane: number;
+  congestion_ratio: number;
+  congested_length_m: number;
+  average_speed_kmh: number;
+  flow_pcu_per_hour: number;
+  capacity_factor: number;
+  speed_factor: number;
+  model?: string;
+}
+
+export interface TrafficLinkFrame {
+  minute: number;
+  links: TrafficLinkState[];
+}
+
 export interface TrafficResult {
   metrics: EngineMetrics;
-  series: Array<Record<string, number>>;
+  series: Array<Record<string, unknown>>;
+  link_series?: TrafficLinkFrame[];
   output_sha256: string;
   [key: string]: unknown;
 }

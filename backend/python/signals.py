@@ -8,6 +8,7 @@ control delay approximation. Parameters are synthetic placeholders.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Sequence
 
 
@@ -305,4 +306,196 @@ def max_pressure_schedule(
             "Max-pressure with spillback (downstream storage limit) and "
             "min-green hold. Still no route-choice/turning costs. U."
         ),
+    }
+
+
+def round_greens_largest_remainder(
+    greens_float: Sequence[float], ids: Sequence[str] | None = None
+) -> list[dict[str, Any]]:
+    """Round green seconds to integers keeping sum exact (spec 5.4).
+
+    Floor each green, then hand out remaining seconds to the largest
+    fractional parts (ties by index order, deterministic). Spec example:
+    (26.83, 19.17) -> floor (26,19), remainders (0.83,0.17) -> (27,19).
+    """
+    if not greens_float:
+        return []
+    vals = [float(g) for g in greens_float]
+    if any(v < 0 or not math.isfinite(v) for v in vals):
+        raise ValueError("greens must be finite and non-negative.")
+    total_target = int(round(math.fsum(vals)))
+    floors = [math.floor(v) for v in vals]
+    fracs = [v - math.floor(v) for v in vals]
+    remaining = total_target - sum(floors)
+    order = sorted(range(len(vals)), key=lambda i: (-fracs[i], i))
+    out = list(floors)
+    for i in order[: max(0, remaining)]:
+        out[i] += 1
+    if ids is None:
+        ids = [str(i) for i in range(len(vals))]
+    if len(ids) != len(vals):
+        raise ValueError("ids length mismatch.")
+    return [{"id": ids[i], "green_s": out[i]} for i in range(len(vals))]
+
+
+def adaptive_webster_segments(
+    flow_windows: Sequence[Sequence[dict[str, Any]]],
+    *,
+    cycle_s: float,
+    lost_time_s: float,
+    t_plan_s: float = 900.0,
+    delta_c_min_s: float = 5.0,
+    max_sum_y: float = 0.85,
+) -> list[dict[str, Any]]:
+    """Light adaptation (spec 5.4, optional P5): recompute Webster per
+    T_plan window from window flows; a new plan is emitted only when the
+    optimal cycle changes by more than delta_c_min_s (anti-chatter deadband).
+
+    flow_windows: list of windows, each a list of {id, flow_vph,
+    saturation_vph}. Cycle is chosen per window as C = L + sum(critical
+    delays) approximated by scanning [C_min, C_max] is out of scope; here we
+    use a fixed candidate cycle per window supplied via 'cycle_s' key or the
+    function argument. Plans are merged while |dC| <= deadband.
+    Returns segments [{start_window, cycle_s, greens_s, sum_y}].
+    """
+    segments: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for w, approaches in enumerate(flow_windows):
+        c = cycle_s
+        plan = webster_plan(
+            approaches, cycle_s=c, lost_time_s=lost_time_s, max_sum_y=max_sum_y
+        )
+        if current is None or abs(plan["cycle_s"] - current["cycle_s"]) > delta_c_min_s:
+            if current is not None:
+                segments.append(current)
+            current = {
+                "start_window": w,
+                "cycle_s": plan["cycle_s"],
+                "lost_time_s": lost_time_s,
+                "greens_s": plan["greens_s"],
+                "sum_y": plan["sum_y"],
+                "feasible": plan["feasible"],
+            }
+        # else: hold previous plan (deadband)
+    if current is not None:
+        segments.append(current)
+    return {
+        "segments": segments,
+        "t_plan_s": t_plan_s,
+        "delta_c_min_s": delta_c_min_s,
+        "note": ("U: fixed candidate cycle per window; Webster recomputed on "
+                 "smoothed flows; plan changes gated by |dC| deadband."),
+    }
+
+
+def phase_pressures_mp(
+    occupancy: dict[str, float],
+    phases: Sequence[Sequence[dict[str, str]]],
+    turning: dict[str, dict[str, float]] | None = None,
+) -> list[dict[str, Any]]:
+    """Max-pressure phase pressures Pi_phi = sum_(i,j) w_ij (spec 5.5).
+
+    w_ij = x_i - sum_k beta_jk * x_k, where (i,j) is a movement from link i
+    to link j and beta_jk are turning proportions at the end of j
+    (x_k = 0 for exit links). `phases` is a list of phases; each phase is a
+    list of movement dicts {"from","to"}. Returns per-phase pressure and
+    argmax. s_ij weights default to 1 (lane-group saturation, U).
+    """
+    turn = turning or {}
+
+    def downstream_sum(link: str) -> float:
+        props = turn.get(link, {})
+        return sum(beta * occupancy.get(k, 0.0) for k, beta in props.items())
+
+    out = []
+    for pi, phase in enumerate(phases):
+        pi_val = 0.0
+        for mv in phase:
+            i, j = mv["from"], mv["to"]
+            x_i = occupancy.get(i, 0.0)
+            w = x_i - downstream_sum(j)
+            pi_val += w  # s_ij = 1 placeholder
+        out.append({"phase": pi, "pressure": pi_val, "movements": len(phase)})
+    best = max(range(len(out)), key=lambda i: out[i]["pressure"]) if out else None
+    return {
+        "phases": out,
+        "argmax_phase": best,
+        "note": "Pi_phi per spec 5.5; s_ij=1 (U); occupancies in PCU.",
+    }
+
+
+def mp60_decide(
+    current_phase: int | None,
+    phase_pressures: Sequence[float],
+    *,
+    min_green_met: bool,
+    delta: float = 0.1,
+) -> dict[str, Any]:
+    """MP-60 decision rule (spec 5.5): keep current phase unless the best
+    alternative pressure exceeds (1+delta) * current pressure AND minimum
+    green has elapsed. Deterministic, evaluated once per sync step.
+    """
+    if not phase_pressures:
+        raise ValueError("phase_pressures must be non-empty.")
+    best = max(range(len(phase_pressures)), key=lambda i: phase_pressures[i])
+    pi_star = phase_pressures[best]
+    if current_phase is None:
+        return {"switch": True, "phase": best, "reason": "no current phase"}
+    pi_cur = phase_pressures[current_phase]
+    if not min_green_met:
+        return {"switch": False, "phase": current_phase, "reason": "min green"}
+    if pi_star > (1.0 + delta) * pi_cur:
+        return {"switch": True, "phase": best, "reason": "pressure gain", "delta": delta}
+    return {"switch": False, "phase": current_phase, "reason": "below deadband"}
+
+
+def green_wave_two_way(
+    distances_m: Sequence[float],
+    speed_mps: float,
+    c_min_s: float,
+    c_max_s: float,
+    weights: Sequence[float] | None = None,
+    n_scan: int = 200,
+) -> dict[str, Any]:
+    """Two-way green-wave closed form + cycle scan (spec 5.6, MVP).
+
+    Per link i with one-way travel time tau_i = d_i/v, the two-way
+    round-trip mismatch is the distance from 2*tau_i to the nearest
+    multiple of C: dev_i(C) = min_k |2 tau_i - k C|. Scans C in
+    [c_min_s, c_max_s] and returns the minimizer of the weighted total.
+    Spec consequence (C): for d=(400,600) m, v=13.9 m/s, C=60 s the
+    deviations are (2.44, 26.34) s and the weighted total is invariant
+    (~28.78 s) over C in [57.6, 86.3] s.
+    """
+    if speed_mps <= 0 or c_min_s <= 0 or c_max_s < c_min_s:
+        raise ValueError("bad speed/cycle range.")
+    if not distances_m:
+        return {"best_cycle_s": None, "note": "no links"}
+    if weights is None:
+        weights = [1.0] * len(distances_m)
+    if len(weights) != len(distances_m):
+        raise ValueError("weights length mismatch.")
+    taus = [d / speed_mps for d in distances_m]
+
+    def dev(tau: float, c: float) -> float:
+        k = round(2.0 * tau / c)
+        return abs(2.0 * tau - k * c)
+
+    best = None
+    for s in range(n_scan + 1):
+        c = c_min_s + (c_max_s - c_min_s) * s / n_scan
+        total = sum(w * dev(t, c) for w, t in zip(weights, taus))
+        if best is None or total < best[0]:
+            best = (total, c)
+    c_best = best[1]
+    deviations = [dev(t, c_best) for t in taus]
+    return {
+        "best_cycle_s": c_best,
+        "weighted_total_deviation_s": best[0],
+        "per_link": [
+            {"tau_s": t, "round_trip_s": 2 * t, "deviation_s": dv}
+            for t, dv in zip(taus, deviations)
+        ],
+        "note": ("Closed-form two-way scan (spec 5.6); full MAXBAND MILP "
+                 "deferred to P5; U: progression speed assumed steady."),
     }

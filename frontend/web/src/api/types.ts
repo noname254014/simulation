@@ -20,11 +20,14 @@ export interface ScenarioInput {
   duration_minutes: number;
   demand_pcu_per_hour: number;
   closed_link_id: string | null;
+  micro_link_id: string | null;
   demand_reduction_percent: number;
   rainfall_intensity_mm_per_hour: number;
   curve_number: number;
-  rainfall_profile: "uniform" | "idf_alternating_block";
+  rainfall_profile: "uniform" | "idf_alternating_block" | "custom_series";
   idf_parameters: IdpParameters | null;
+  rainfall_series?: number[] | null;
+  rainfall_ingest_id?: string | null;
   couple_flood_to_traffic: boolean;
   edge_depth_mode: "max" | "length_weighted";
   enable_pumps: boolean;
@@ -45,6 +48,8 @@ export interface TrafficPoint {
   vehicles_in_network: number;
   origin_queue_pcu: number;
   average_speed_kmh: number;
+  link_speeds_kmh?: Record<string, number>;
+  link_cells_counts?: Record<string, number[]>;
 }
 
 export interface TrafficMetrics {
@@ -67,13 +72,32 @@ export interface TrafficLinkResult {
   average_speed_kmh?: number;
   capacity_factor?: number;
   speed_factor?: number;
+  model?: string;
   [key: string]: unknown;
+}
+
+export interface TrafficLinkState extends TrafficLinkResult {
+  id: string;
+  closed: boolean;
+  density_pcu_per_km_per_lane: number;
+  congestion_ratio: number;
+  congested_length_m: number;
+  average_speed_kmh: number;
+  flow_pcu_per_hour: number;
+  capacity_factor: number;
+  speed_factor: number;
+}
+
+export interface TrafficLinkFrame {
+  minute: number;
+  links: TrafficLinkState[];
 }
 
 export interface TrafficResult {
   metrics: TrafficMetrics;
   series: TrafficPoint[];
   links?: TrafficLinkResult[];
+  link_series?: TrafficLinkFrame[];
   output_sha256: string;
   validity: { status: string; message: string };
 }
@@ -112,6 +136,31 @@ export interface SimulationRun {
   createdAt: string;
 }
 
+export interface ViewerMapPoint {
+  x_m: number;
+  y_m: number;
+  lat: number;
+  lon: number;
+}
+
+export interface ViewerMapData {
+  map_id: string;
+  description: string;
+  crs: string;
+  anchor: { lat: number; lon: number; label: string };
+  nodes: Record<string, ViewerMapPoint>;
+  links: Array<{
+    id: string;
+    from_node: string;
+    to_node: string;
+    polyline_m: Array<[number, number]>;
+    points: ViewerMapPoint[];
+  }>;
+  cells: Array<ViewerMapPoint & { footprint_m: number }>;
+  vertical_exaggeration?: { water_depth_m_to_scene: number; note: string };
+  provenance?: string;
+}
+
 export interface NetworkData {
   dataset_id: string;
   dataset_sha256: string;
@@ -125,6 +174,7 @@ export interface NetworkData {
     free_speed_mps: number;
   }>;
   nodes: Array<{ id: string; type: string }>;
+  viewer_map?: ViewerMapData;
 }
 
 export interface BasinData {
@@ -155,12 +205,16 @@ export type AnalysisModuleName =
   | "stackelberg"
   | "sir"
   | "coupled_demand"
+  | "metro"
+  | "microscopic"
+  | "micro_macro"
   | "multirate"
   | "equilibrium"
   | "chemistry"
   | "assimilation"
   | "shallowwater"
   | "power_dispatch"
+  | "liion_battery"
   | "max_pressure"
   | "viability2d"
   | "shield"
@@ -174,7 +228,10 @@ export type AnalysisModuleName =
   | "si"
   | "rgcn"
   | "sectorpack"
-  | "invariant_extras";
+  | "invariant_extras"
+  | "probe_check"
+  | "waternet"
+  | "hazard";
 
 export interface AnalysisResponse {
   run_id: string;

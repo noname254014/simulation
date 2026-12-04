@@ -57,6 +57,36 @@ class TestShallowWater2D(unittest.TestCase):
         self.assertLess(out["mass_error_rel"], 1e-9)
         self.assertGreaterEqual(out["max_depth_final"], 0.0)
 
+    def test_lake_at_rest_preserved(self):
+        # well-balanced: flat free surface over sloped bed must stay at rest
+        nx, ny = 10, 8
+        n = nx * ny
+        bed = [0.5 + 0.02 * i for i in range(n)]  # gentle slope, row-major
+        eta0 = 2.0  # surface above all bed cells
+        out = shallowwater2d.simulate_dam_break_2d(
+            nx=nx, ny=ny, dx=40.0, dy=40.0, h_left=0.0, h_right=0.0,
+            split_x=0.5, t_end=5.0, cfl=0.3,
+            bed_elevation_m=bed, initial_surface_elevation_m=eta0,
+            include_depth_snapshots=True,
+        )
+        depths = out["snapshots"][-1]["depths_m"]
+        for d, z in zip(depths, bed):
+            self.assertAlmostEqual(d, max(0.0, eta0 - z), delta=1e-3)
+        # well-balanced: spurious velocities stay ~0 on lake-at-rest
+        self.assertLess(out["lake_at_rest_max_speed_m_s"], 1e-6)
+
+    def test_wet_dry_front_no_negative(self):
+        # dam break onto dry bed: depths stay >= 0, wet cells bounded
+        out = shallowwater2d.simulate_dam_break_2d(
+            nx=16, ny=16, dx=50.0, dy=50.0, h_left=2.0, h_right=0.0,
+            split_x=0.4, t_end=10.0, cfl=0.3,
+            include_depth_snapshots=True,
+        )
+        for snap in out["snapshots"]:
+            for d in snap["depths_m"]:
+                self.assertGreaterEqual(d, 0.0)
+        self.assertLess(out["mass_error_rel"], 1e-8)
+
 
 class TestIdentifiability(unittest.TestCase):
     def test_identifiable_params(self):

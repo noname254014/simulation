@@ -1,6 +1,7 @@
 import unittest
 
 from assignment import assign_static, bpr_time
+import invariants
 
 
 LINKS = {
@@ -51,6 +52,44 @@ class AssignmentTests(unittest.TestCase):
     def test_invalid_method_rejected(self):
         with self.assertRaises(ValueError):
             assign_static(DEMANDS, PATHS, LINKS, method="xxx")
+
+    def test_od_conservation_passes_for_assignment_output(self):
+        result = assign_static(DEMANDS, PATHS, LINKS, method="ue", iterations=50)
+        inv = invariants.check_od_flow_conservation(
+            DEMANDS, result["path_flows_vph"]
+        )
+        self.assertTrue(inv["ok"])
+        self.assertAlmostEqual(
+            sum(inv["per_od_assigned_vph"].values()), 800.0, places=3
+        )
+
+    def test_od_conservation_catches_missing_flow(self):
+        bad = {"OD1:0": 500.0}  # only 500 of 800 assigned
+        inv = invariants.check_od_flow_conservation(DEMANDS, bad)
+        self.assertFalse(inv["ok"])
+        self.assertAlmostEqual(inv["residuals"]["OD1"], 300.0)
+
+    def test_od_conservation_catches_unknown_od(self):
+        bad = {"GHOST:0": 100.0}
+        inv = invariants.check_od_flow_conservation(DEMANDS, bad)
+        self.assertFalse(inv["ok"])
+        self.assertEqual(inv["unknown_paths"], ["GHOST:0"])
+
+    def test_wardrop_gap_check(self):
+        self.assertTrue(invariants.check_wardrop_gap(1e-4)["ok"])
+        self.assertFalse(invariants.check_wardrop_gap(0.5)["ok"])
+        self.assertFalse(invariants.check_wardrop_gap(float("nan"))["ok"])
+
+    def test_assignment_output_includes_both_invariants(self):
+        import analysis
+        out = analysis._analysis_assignment(
+            {"demand_pcu_per_hour": 800.0, "closed_link_id": None}, {}
+        )
+        for method in ("aon", "ue", "so"):
+            inv = out["invariants"][method]
+            self.assertIn("od_conservation", inv)
+            self.assertIn("wardrop_gap", inv)
+            self.assertTrue(inv["od_conservation"]["ok"])
 
 
 if __name__ == "__main__":

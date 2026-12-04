@@ -1,16 +1,20 @@
 import { HttpError } from "../lib/errors.js";
-import type { IdpParameters, ScenarioInput } from "../models/Scenario.js";
+import type { IdpParameters, NodeControl, ScenarioInput } from "../models/Scenario.js";
 
 const allowedFields = new Set([
   "seed",
   "duration_minutes",
   "demand_pcu_per_hour",
   "closed_link_id",
+  "micro_link_id",
+  "node_controls",
   "demand_reduction_percent",
   "rainfall_intensity_mm_per_hour",
   "curve_number",
   "rainfall_profile",
   "idf_parameters",
+  "rainfall_series",
+  "rainfall_ingest_id",
   "couple_flood_to_traffic",
   "edge_depth_mode",
   "enable_pumps",
@@ -21,6 +25,152 @@ function objectValue(value: unknown, name: string): Record<string, unknown> {
     throw new HttpError(422, "VALIDATION_FAILED", `${name} must be an object.`);
   }
   return value as Record<string, unknown>;
+}
+
+const incomingLinksByNode: Record<string, string[]> = {
+  "junction-01": ["edge-01"],
+  "junction-02": ["edge-02"],
+  "junction-03": ["edge-03"],
+};
+const microBoundaryNodes: Record<string, string[]> = {
+  "edge-02": ["junction-01", "junction-02"],
+  "edge-03": ["junction-02", "junction-03"],
+};
+
+function exactFields(
+  raw: Record<string, unknown>,
+  allowed: string[],
+  name: string,
+): void {
+  const unknown = Object.keys(raw).filter((key) => !allowed.includes(key));
+  if (unknown.length > 0) {
+    throw new HttpError(422, "VALIDATION_FAILED", `${name} contains unknown field(s): ${unknown.join(", ")}.`);
+  }
+}
+
+function nodeControlsValue(
+  value: unknown,
+  microLinkId: string | null,
+): Record<string, NodeControl> {
+  if (value === undefined || value === null) return {};
+  const raw = objectValue(value, "node_controls");
+  const result: Record<string, NodeControl> = {};
+  for (const [nodeId, valueAtNode] of Object.entries(raw)) {
+    const incomingLinks = incomingLinksByNode[nodeId];
+    if (!incomingLinks) {
+      throw new HttpError(422, "VALIDATION_FAILED", `Unknown node_controls junction: ${nodeId}.`);
+    }
+    if (microLinkId && (microBoundaryNodes[microLinkId] ?? []).includes(nodeId)) {
+      throw new HttpError(422, "VALIDATION_FAILED", `node_controls.${nodeId} cannot control a micro_link_id boundary.`);
+    }
+    const control = objectValue(valueAtNode, `node_controls.${nodeId}`);
+    if (control.mode === "stop") {
+      exactFields(control, ["mode", "stop_factor"], `node_controls.${nodeId}`);
+      result[nodeId] = {
+        mode: "stop",
+        stop_factor: numberValue(
+          control.stop_factor === undefined ? 0.55 : control.stop_factor,
+          `node_controls.${nodeId}.stop_factor`,
+          0,
+          1,
+        ),
+      };
+      continue;
+    }
+    if (control.mode !== "signal") {
+      throw new HttpError(422, "VALIDATION_FAILED", `node_controls.${nodeId}.mode must be stop or signal.`);
+    }
+    if (control.signal_mode === "average") {
+      exactFields(
+        control,
+        ["mode", "signal_mode", "green_ratio_by_link"],
+        `node_controls.${nodeId}`,
+      );
+      const ratios = objectValue(
+        control.green_ratio_by_link,
+        `node_controls.${nodeId}.green_ratio_by_link`,
+      );
+      if (
+        Object.keys(ratios).length !== incomingLinks.length ||
+        incomingLinks.some((linkId) => !(linkId in ratios))
+      ) {
+        throw new HttpError(422, "VALIDATION_FAILED", `node_controls.${nodeId}.green_ratio_by_link must cover every incoming link.`);
+      }
+      const normalized: Record<string, number> = {};
+      for (const linkId of incomingLinks) {
+        normalized[linkId] = numberValue(
+          ratios[linkId],
+          `node_controls.${nodeId}.green_ratio_by_link.${linkId}`,
+          0,
+          1,
+        );
+      }
+      result[nodeId] = {
+        mode: "signal",
+        signal_mode: "average",
+        green_ratio_by_link: normalized,
+      };
+      continue;
+    }
+    if (control.signal_mode !== "explicit") {
+      throw new HttpError(422, "VALIDATION_FAILED", `node_controls.${nodeId}.signal_mode must be average or explicit.`);
+    }
+    exactFields(
+      control,
+      ["mode", "signal_mode", "cycle_seconds", "offset_seconds", "green_windows_by_link"],
+      `node_controls.${nodeId}`,
+    );
+    const cycle = numberValue(
+      control.cycle_seconds,
+      `node_controls.${nodeId}.cycle_seconds`,
+      1,
+      3600,
+    );
+    const offset = numberValue(
+      control.offset_seconds === undefined ? 0 : control.offset_seconds,
+      `node_controls.${nodeId}.offset_seconds`,
+      0,
+      cycle,
+    );
+    const windowsRaw = objectValue(
+      control.green_windows_by_link,
+      `node_controls.${nodeId}.green_windows_by_link`,
+    );
+    if (
+      Object.keys(windowsRaw).length !== incomingLinks.length ||
+      incomingLinks.some((linkId) => !(linkId in windowsRaw))
+    ) {
+      throw new HttpError(422, "VALIDATION_FAILED", `node_controls.${nodeId}.green_windows_by_link must cover every incoming link.`);
+    }
+    const windows: Record<string, [number, number][]> = {};
+    for (const linkId of incomingLinks) {
+      const rawIntervals = windowsRaw[linkId];
+      if (!Array.isArray(rawIntervals) || rawIntervals.length > 64) {
+        throw new HttpError(422, "VALIDATION_FAILED", `node_controls.${nodeId}.green_windows_by_link.${linkId} must contain at most 64 intervals.`);
+      }
+      let previousEnd = 0;
+      windows[linkId] = rawIntervals.map((interval, index) => {
+        if (!Array.isArray(interval) || interval.length !== 2) {
+          throw new HttpError(422, "VALIDATION_FAILED", `node_controls.${nodeId}.green_windows_by_link.${linkId}[${index}] must be [start,end].`);
+        }
+        const start = numberValue(interval[0], `node_controls.${nodeId}.green_windows_by_link.${linkId}[${index}][0]`, 0, cycle);
+        const end = numberValue(interval[1], `node_controls.${nodeId}.green_windows_by_link.${linkId}[${index}][1]`, 0, cycle);
+        if (start < previousEnd || end <= start) {
+          throw new HttpError(422, "VALIDATION_FAILED", `node_controls.${nodeId} green intervals must be sorted, disjoint, and within the cycle.`);
+        }
+        previousEnd = end;
+        return [start, end] as [number, number];
+      });
+    }
+    result[nodeId] = {
+      mode: "signal",
+      signal_mode: "explicit",
+      cycle_seconds: cycle,
+      offset_seconds: offset,
+      green_windows_by_link: windows,
+    };
+  }
+  return result;
 }
 
 function numberValue(
@@ -116,11 +266,15 @@ export function validateScenarioInput(value: unknown): ScenarioInput {
   );
   const profile =
     raw.rainfall_profile === undefined ? "uniform" : raw.rainfall_profile;
-  if (profile !== "uniform" && profile !== "idf_alternating_block") {
+  if (
+    profile !== "uniform" &&
+    profile !== "idf_alternating_block" &&
+    profile !== "custom_series"
+  ) {
     throw new HttpError(
       422,
       "VALIDATION_FAILED",
-      "rainfall_profile must be uniform or idf_alternating_block.",
+      "rainfall_profile must be uniform, idf_alternating_block or custom_series.",
     );
   }
 
@@ -137,6 +291,22 @@ export function validateScenarioInput(value: unknown): ScenarioInput {
     );
   }
 
+  const microLinkId = raw.micro_link_id === undefined ? null : raw.micro_link_id;
+  if (microLinkId !== null && (typeof microLinkId !== "string" || microLinkId.length > 80)) {
+    throw new HttpError(
+      422,
+      "VALIDATION_FAILED",
+      "micro_link_id must be an interior network link identifier or null.",
+    );
+  }
+  if (microLinkId !== null && microLinkId !== "edge-02" && microLinkId !== "edge-03") {
+    throw new HttpError(
+      422,
+      "VALIDATION_FAILED",
+      "micro_link_id must identify an interior link in the current demo network.",
+    );
+  }
+
   const edgeDepthMode =
     raw.edge_depth_mode === undefined ? "max" : raw.edge_depth_mode;
   if (edgeDepthMode !== "max" && edgeDepthMode !== "length_weighted") {
@@ -144,6 +314,60 @@ export function validateScenarioInput(value: unknown): ScenarioInput {
       422,
       "VALIDATION_FAILED",
       "edge_depth_mode must be max or length_weighted.",
+    );
+  }
+
+  const rainfallSeries =
+    raw.rainfall_series === undefined || raw.rainfall_series === null
+      ? null
+      : raw.rainfall_series;
+  const rainfallIngestId =
+    raw.rainfall_ingest_id === undefined || raw.rainfall_ingest_id === null
+      ? null
+      : raw.rainfall_ingest_id;
+  if (profile === "custom_series") {
+    const hasSeries = rainfallSeries !== null;
+    const hasIngest = rainfallIngestId !== null;
+    if (hasSeries === hasIngest) {
+      throw new HttpError(
+        422,
+        "VALIDATION_FAILED",
+        "custom_series requires exactly one of rainfall_series or rainfall_ingest_id.",
+      );
+    }
+    if (hasSeries) {
+      if (
+        !Array.isArray(rainfallSeries) ||
+        rainfallSeries.length !== durationMinutes ||
+        rainfallSeries.some(
+          (v) =>
+            typeof v !== "number" ||
+            !Number.isFinite(v) ||
+            v < 0 ||
+            v > 50,
+        )
+      ) {
+        throw new HttpError(
+          422,
+          "VALIDATION_FAILED",
+          `rainfall_series must be ${durationMinutes} finite depths in [0, 50] mm/min.`,
+        );
+      }
+    } else if (
+      typeof rainfallIngestId !== "string" ||
+      !/^[0-9a-f]{16}$/.test(rainfallIngestId)
+    ) {
+      throw new HttpError(
+        422,
+        "VALIDATION_FAILED",
+        "rainfall_ingest_id must be a 16-char hex ingest_id from POST /internal/v1/ingest.",
+      );
+    }
+  } else if (rainfallSeries !== null || rainfallIngestId !== null) {
+    throw new HttpError(
+      422,
+      "VALIDATION_FAILED",
+      "rainfall_series/rainfall_ingest_id are only accepted for custom_series.",
     );
   }
 
@@ -157,6 +381,7 @@ export function validateScenarioInput(value: unknown): ScenarioInput {
       5000,
     ),
     closed_link_id: closedLinkId,
+    micro_link_id: microLinkId,
     demand_reduction_percent: numberValue(
       raw.demand_reduction_percent ?? 0,
       "demand_reduction_percent",
@@ -176,6 +401,8 @@ export function validateScenarioInput(value: unknown): ScenarioInput {
       durationMinutes,
       profile,
     ),
+    rainfall_series: rainfallSeries as number[] | null,
+    rainfall_ingest_id: rainfallIngestId as string | null,
     couple_flood_to_traffic: booleanValue(
       raw.couple_flood_to_traffic,
       "couple_flood_to_traffic",
@@ -183,5 +410,6 @@ export function validateScenarioInput(value: unknown): ScenarioInput {
     ),
     edge_depth_mode: edgeDepthMode,
     enable_pumps: booleanValue(raw.enable_pumps, "enable_pumps", false),
+    node_controls: nodeControlsValue(raw.node_controls, microLinkId),
   };
 }

@@ -1,0 +1,235 @@
+{
+  "map_id": "viewer-map-synthetic-hanoi-v1",
+  "description": "Bo cuc 3-D synthetic neo tai Ha Noi: toa do cuc bo (x_m dong, y_m bac) chieu tren mat phang tiep tuyen tai anchor; lat/lon suy ra bang chieu equirectangular. Hinh hoc mang KHONG phai du lieu OSM/DEM that. Link co from_node/to_node de truy vet chuoi chuyen dong cua xe.",
+  "crs": "local-tangent-equirectangular",
+  "anchor": {
+    "lat": 21.0285,
+    "lon": 105.8542,
+    "label": "Neo synthetic khu vuc Giai Phong - DH Bach Khoa (khai bao, khong phai ranh gioi hanh chinh)"
+  },
+  "units": {
+    "x_m": "met dong tu anchor",
+    "y_m": "met bac tu anchor"
+  },
+  "nodes": {
+    "origin": {
+      "x_m": 0.0,
+      "y_m": 0.0,
+      "lat": 21.0285,
+      "lon": 105.8542
+    },
+    "junction-01": {
+      "x_m": 519.6,
+      "y_m": 300.0,
+      "lat": 21.0311949,
+      "lon": 105.8592007
+    },
+    "junction-02": {
+      "x_m": 1083.4,
+      "y_m": 94.8,
+      "lat": 21.0293516,
+      "lon": 105.8646267
+    },
+    "junction-03": {
+      "x_m": 1383.4,
+      "y_m": 614.4,
+      "lat": 21.0340192,
+      "lon": 105.8675139
+    },
+    "sink": {
+      "x_m": 1974.3,
+      "y_m": 718.6,
+      "lat": 21.0349553,
+      "lon": 105.8732008
+    }
+  },
+  "links": [
+    {
+      "id": "edge-01",
+      "polyline_m": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          277.3,
+          119.7
+        ],
+        [
+          519.6,
+          300.0
+        ]
+      ],
+      "points": [
+        {
+          "x_m": 0.0,
+          "y_m": 0.0,
+          "lat": 21.0285,
+          "lon": 105.8542
+        },
+        {
+          "x_m": 277.3,
+          "y_m": 119.7,
+          "lat": 21.0295753,
+          "lon": 105.8568688
+        },
+        {
+          "x_m": 519.6,
+          "y_m": 300.0,
+          "lat": 21.0311949,
+          "lon": 105.8592007
+        }
+      ],
+      "from_node": "origin",
+      "to_node": "junction-01"
+    },
+    {
+      "id": "edge-02",
+      "polyline_m": [
+        [
+          519.6,
+          300.0
+        ],
+        [
+          813.5,
+          230.3
+        ],
+        [
+          1083.4,
+          94.8
+        ]
+      ],
+      "points": [
+        {
+          "x_m": 519.6,
+          "y_m": 300.0,
+          "lat": 21.0311949,
+          "lon": 105.8592007
+        },
+        {
+          "x_m": 813.5,
+          "y_m": 230.3,
+          "lat": 21.0305688,
+          "lon": 105.8620292
+        },
+        {
+          "x_m": 1083.4,
+          "y_m": 94.8,
+          "lat": 21.0293516,
+          "lon": 105.8646267
+        }
+      ],
+      "from_node": "junction-01",
+      "to_node": "junction-02"
+    },
+    {
+      "id": "edge-03",
+      "polyline_m": [
+        [
+          1083.4,
+          94.8
+        ],
+        [
+          1263.7,
+          337.1
+        ],
+        [
+          1383.4,
+          614.4
+        ]
+      ],
+      "points": [
+        {
+          "x_m": 1083.4,
+          "y_m": 94.8,
+          "lat": 21.0293516,
+          "lon": 105.8646267
+        },
+        {
+          "x_m": 1263.7,
+          "y_m": 337.1,
+          "lat": 21.0315282,
+          "lon": 105.8663619
+        },
+        {
+          "x_m": 1383.4,
+          "y_m": 614.4,
+          "lat": 21.0340192,
+          "lon": 105.8675139
+        }
+      ],
+      "from_node": "junction-02",
+      "to_node": "junction-03"
+    },
+    {
+      "id": "edge-04",
+      "polyline_m": [
+        [
+          1383.4,
+          614.4
+        ],
+        [
+          1672.8,
+          701.0
+        ],
+        [
+          1974.3,
+          718.6
+        ]
+      ],
+      "points": [
+        {
+          "x_m": 1383.4,
+          "y_m": 614.4,
+          "lat": 21.0340192,
+          "lon": 105.8675139
+        },
+        {
+          "x_m": 1672.8,
+          "y_m": 701.0,
+          "lat": 21.0347972,
+          "lon": 105.8702991
+        },
+        {
+          "x_m": 1974.3,
+          "y_m": 718.6,
+          "lat": 21.0349553,
+          "lon": 105.8732008
+        }
+      ],
+      "from_node": "junction-03",
+      "to_node": "sink"
+    }
+  ],
+  "cells": [
+    {
+      "id": "hyd-01",
+      "x_m": 1500.0,
+      "y_m": 950.0,
+      "lat": 21.037034,
+      "lon": 105.8686361,
+      "footprint_m": 30.0
+    },
+    {
+      "id": "hyd-02",
+      "x_m": 1560.0,
+      "y_m": 950.0,
+      "lat": 21.037034,
+      "lon": 105.8692135,
+      "footprint_m": 30.0
+    },
+    {
+      "id": "hyd-03",
+      "x_m": 1620.0,
+      "y_m": 950.0,
+      "lat": 21.037034,
+      "lon": 105.869791,
+      "footprint_m": 30.0
+    }
+  ],
+  "vertical_exaggeration": {
+    "water_depth_m_to_scene": 40.0,
+    "note": "chieu cao cot nuoc phong dai de nhin thay; gia tri depth_m goc khong doi"
+  },
+  "provenance": "U / VERIFY-BEFORE-USE — layout sinh boi generator mot lan, khong co nguon dia ly that."
+}

@@ -177,18 +177,6 @@ export function staggerEntrance(container: HTMLElement, delay = 60) {
   });
 }
 
-/** Subtle pop for a single element (metric cards, badges). */
-export function popIn(el: HTMLElement | null, delay = 0) {
-  if (!el || prefersReducedMotion()) return;
-  animate(el, {
-    opacity: [0, 1],
-    scale: [0.92, 1],
-    duration: 420,
-    delay,
-    ease: "out(4)",
-  });
-}
-
 /** Count-up animation for numeric text content. */
 export function countUp(el: HTMLElement | null, target: number, decimals = 2, duration = 900) {
   if (!el || prefersReducedMotion() || !Number.isFinite(target)) return;

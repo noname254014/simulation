@@ -25,6 +25,73 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isLinkSeries(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (point) =>
+        isRecord(point) &&
+        typeof point.minute === "number" &&
+        Number.isFinite(point.minute) &&
+        Array.isArray(point.links) &&
+        point.links.every(
+          (link) =>
+            isRecord(link) &&
+            typeof link.id === "string" &&
+            typeof link.closed === "boolean" &&
+            [
+              "density_pcu_per_km_per_lane",
+              "congestion_ratio",
+              "congested_length_m",
+              "average_speed_kmh",
+              "flow_pcu_per_hour",
+              "capacity_factor",
+              "speed_factor",
+            ].every(
+              (field) =>
+                typeof link[field] === "number" &&
+                Number.isFinite(link[field]),
+            ),
+        ),
+    )
+  );
+}
+
+function isSeriesPoint(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const scalars = [
+    "minute",
+    "vehicles_in_network",
+    "origin_queue_pcu",
+    "average_speed_kmh",
+  ];
+  if (
+    !scalars.every(
+      (field) => typeof value[field] === "number" && Number.isFinite(value[field]),
+    )
+  ) {
+    return false;
+  }
+  // Optional per-link telemetry added by the engine (batch-15/16):
+  // link_speeds_kmh / link_cells_counts are objects, not scalars.
+  for (const field of ["link_speeds_kmh", "link_cells_counts"] as const) {
+    const nested = value[field];
+    if (
+      nested !== undefined &&
+      (!isRecord(nested) ||
+        !Object.values(nested).every(
+          (entry) =>
+            typeof entry === "number" ||
+            (Array.isArray(entry) &&
+              entry.every((v) => typeof v === "number" && Number.isFinite(v))),
+        ))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isTrafficResult(value: unknown): value is TrafficResult {
   if (!isRecord(value) || !isRecord(value.metrics)) return false;
   return (
@@ -33,13 +100,8 @@ function isTrafficResult(value: unknown): value is TrafficResult {
       (metric) => typeof metric === "number" && Number.isFinite(metric),
     ) &&
     Array.isArray(value.series) &&
-    value.series.every(
-      (point) =>
-        isRecord(point) &&
-        Object.values(point).every(
-          (field) => typeof field === "number" && Number.isFinite(field),
-        ),
-    ) &&
+    value.series.every(isSeriesPoint) &&
+    (value.link_series === undefined || isLinkSeries(value.link_series)) &&
     isRecord(value.validity) &&
     typeof value.validity.status === "string" &&
     typeof value.validity.message === "string"
@@ -53,11 +115,13 @@ function isScenarioInput(value: unknown): value is ScenarioInput {
     typeof value.duration_minutes === "number" &&
     typeof value.demand_pcu_per_hour === "number" &&
     (value.closed_link_id === null || typeof value.closed_link_id === "string") &&
+    (value.micro_link_id === null || typeof value.micro_link_id === "string") &&
     typeof value.demand_reduction_percent === "number" &&
     typeof value.rainfall_intensity_mm_per_hour === "number" &&
     typeof value.curve_number === "number" &&
     (value.rainfall_profile === "uniform" ||
-      value.rainfall_profile === "idf_alternating_block") &&
+      value.rainfall_profile === "idf_alternating_block" ||
+      value.rainfall_profile === "custom_series") &&
     (value.idf_parameters === null || isRecord(value.idf_parameters)) &&
     typeof value.couple_flood_to_traffic === "boolean" &&
     (value.edge_depth_mode === "max" ||

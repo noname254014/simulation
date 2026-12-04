@@ -1,8 +1,8 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
 import { Types } from "mongoose";
 import { HttpError } from "../lib/errors.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
+import { createProblemRateLimiter } from "../middleware/rateLimit.js";
 import { ScenarioModel } from "../models/Scenario.js";
 import { SimulationRunModel } from "../models/SimulationRun.js";
 import { recordAudit } from "../services/auditService.js";
@@ -51,14 +51,11 @@ function routeId(value: string | string[] | undefined): string {
 
 export function createSimulationRouter(engine: SimulatorClient = simulatorClient) {
   const router = Router();
-  const runLimiter = rateLimit({
+  const runLimiter = createProblemRateLimiter({
     windowMs: 60 * 1000,
     limit: 10,
-    standardHeaders: true,
-    legacyHeaders: false,
-    handler: (_req, _res, next) => {
-      next(new HttpError(429, "SIMULATION_RATE_LIMITED", "Too many simulation runs. Try again later."));
-    },
+    code: "SIMULATION_RATE_LIMITED",
+    message: "Too many simulation runs. Try again later.",
   });
 
   router.post("/validate", requireAuth, requireRole("analyst", "admin"), async (req, res) => {
