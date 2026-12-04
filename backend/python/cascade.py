@@ -218,3 +218,40 @@ def viability_1d_interval(
         "n_viable_states": len(vs),
         "note": "Grid-approximate viability kernel; U simplification of §15.",
     }
+
+
+def simulate_sir(
+    n: int,
+    beta: float,
+    gamma: float,
+    i0: float,
+    dt: float,
+    steps: int,
+) -> dict:
+    """SIR ODE simulation (well-mixed, mean-field).
+
+    dS/dt = -beta S I / N ; dI/dt = beta S I / N - gamma I ; dR/dt = gamma I.
+    Fractions in [0,1]. Returns time series. U/simplified.
+    """
+    if n <= 0 or beta < 0 or gamma <= 0 or i0 <= 0 or dt <= 0 or steps < 1:
+        raise ValueError("invalid parameters")
+    if i0 > 1:
+        i0 /= n
+    S, I, R = 1.0 - i0, i0, 0.0
+    series = [{"step": 0, "t": 0.0, "S": S, "I": I, "R": R}]
+    for k in range(1, steps + 1):
+        dS = -beta * S * I
+        dI = beta * S * I - gamma * I
+        dR = gamma * I
+        S += dS * dt
+        I += dI * dt
+        R += dR * dt
+        # clamp tiny negative drift
+        S = max(0.0, S); I = max(0.0, I); R = max(0.0, R)
+        series.append({"step": k, "t": k * dt, "S": S, "I": I, "R": R})
+    return {
+        "series": series,
+        "final": {"S": S, "I": I, "R": R},
+        "R0": beta / gamma,
+        "note": "Mean-field SIR; ignores network structure (see message-passing final size).",
+    }

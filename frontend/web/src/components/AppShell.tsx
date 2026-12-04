@@ -10,6 +10,7 @@ const navigation = [
   { to: "/network", label: "Mạng & lưu vực", short: "02" },
   { to: "/scenarios", label: "Kịch bản", short: "03" },
   { to: "/runs", label: "Lượt mô phỏng", short: "04" },
+  { to: "/analysis", label: "Phân tích", short: "05" },
 ];
 
 export function AppShell() {
@@ -61,7 +62,7 @@ export function AppShell() {
               className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
               onClick={() => setMenuOpen(false)}
             >
-              <span className="nav-index">05</span>
+              <span className="nav-index">06</span>
               <span>Quản trị người dùng</span>
             </NavLink>
           )}

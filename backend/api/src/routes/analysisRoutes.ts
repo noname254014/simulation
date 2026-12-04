@@ -17,6 +17,10 @@ const VALID_MODULES = new Set([
   "resilience",
   "monte_carlo",
   "metrics",
+  "nsga2",
+  "mms",
+  "stackelberg",
+  "sir",
 ]);
 
 function validateModules(value: unknown): string[] {

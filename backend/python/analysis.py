@@ -19,12 +19,15 @@ import json
 from typing import Any
 
 import assignment
+import cascade
 import demand as demand_mod
 import flood2d
 import games
 import invariants
 import metrics as metrics_mod
+import mms
 import montecarlo
+import nsga2
 import resilience
 import signals
 from simulator import NETWORK, _LINKS, run_scenario, validate_request
@@ -39,12 +42,17 @@ VALID_MODULES = (
     "resilience",
     "monte_carlo",
     "metrics",
+    "nsga2",
+    "mms",
+    "stackelberg",
+    "sir",
 )
 
 MAX_MODULES = len(VALID_MODULES)
 MAX_PARAMS_BYTES = 16 * 1024
 MAX_MC_RUNS = 8
 MC_RUNS_DEFAULT = 4
+MAX_NSGA2_EVALS = 400  # pop_size * generations cap for surrogate problems
 
 
 def _assignment_links() -> dict[str, dict[str, float]]:
@@ -310,6 +318,128 @@ def _analysis_metrics(params: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _analysis_nsga2(scenario: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    np_ = params.get("nsga2", {}) if isinstance(params.get("nsga2"), dict) else {}
+    pop_size = int(np_.get("pop_size", 24))
+    generations = int(np_.get("generations", 20))
+    if pop_size * generations > MAX_NSGA2_EVALS:
+        raise ValueError(
+            f"pop_size*generations exceeds {MAX_NSGA2_EVALS} evaluation budget."
+        )
+    # Surrogate multiobjective problem (U): choose demand reduction r in
+    # [0,30]% and pump share p in [0,1]; objectives = analytic travel cost
+    # proxy and unmet-demand proxy over the corridor BPR links.
+    links = _assignment_links()
+    corridor = [l["id"] for l in _LINKS if l["id"] != "analysis-bypass"]
+    cap = min(links[lid]["capacity_vph"] for lid in corridor)
+    tt = sum(links[lid]["free_flow_s"] for lid in corridor)
+
+    def evaluate(x: list[float]) -> list[float]:
+        r, p = x[0], x[1]
+        demand = float(scenario["demand_pcu_per_hour"]) * (1 - r / 100.0)
+        # BPR congestion on bottleneck + pump offset reduces effective demand
+        effective = max(0.0, demand - p * 0.1 * demand)
+        ratio = effective / cap
+        cost = effective * tt * (1 + 0.15 * ratio**4)
+        unmet = max(0.0, demand - cap)
+        energy = p * 500.0  # arbitrary pump energy proxy (U)
+        return [cost, unmet + energy]
+
+    result = nsga2.nsga2(
+        evaluate,
+        [(0.0, 30.0), (0.0, 1.0)],
+        pop_size=pop_size,
+        generations=generations,
+        seed=int(scenario["seed"]),
+    )
+    result["note"] = (
+        "NSGA-II on an analytic surrogate (travel-cost vs unmet-demand+energy "
+        "proxy); NOT coupled to the CTM run. U parameters."
+    )
+    return result
+
+
+def _assignment_for_closure(closed: str | None, scenario: dict[str, Any]):
+    """Helper: UE assignment cost for a given closure (for Stackelberg)."""
+    links = _assignment_links()
+    corridor_path = [link["id"] for link in _LINKS]
+    paths = []
+    seg: list[str] = []
+    for lid in corridor_path:
+        if lid == closed:
+            if seg:
+                paths.append({"od": "od-main", "path_index": len(paths), "links": seg})
+                seg = []
+        else:
+            seg.append(lid)
+    if seg:
+        paths.append({"od": "od-main", "path_index": len(paths), "links": seg})
+    paths.append({"od": "od-main", "path_index": len(paths), "links": ["analysis-bypass"]})
+    demands = [{"id": "od-main", "demand_vph": float(scenario["demand_pcu_per_hour"])}]
+    return assignment.assign_static(demands, paths, links, method="ue", iterations=100)
+
+
+def _analysis_stackelberg(scenario: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    sp = params.get("stackelberg", {}) if isinstance(params.get("stackelberg"), dict) else {}
+    penalty = float(sp.get("closure_penalty", 0.0))
+    actions = [None] + [link["id"] for link in _LINKS]
+
+    def follower(action):
+        return _assignment_for_closure(action, scenario)["total_user_cost_s_vph"]
+
+    def leader_obj(action, fv):
+        return fv + (penalty if action is not None else 0.0)
+
+    result = games.stackelberg_enumerate(actions, follower, leader_obj)
+    # annotate action ids
+    for c in result["candidates"]:
+        c["closed_link_id"] = c["action"]
+    result["note"] = (
+        "Leader chooses which corridor link to close (or none); follower "
+        "responds with Wardrop UE on corridor + bypass. Penalty is a policy "
+        "weight (U)."
+    )
+    return result
+
+
+def _analysis_sir(params: dict[str, Any]) -> dict[str, Any]:
+    sp = params.get("sir", {}) if isinstance(params.get("sir"), dict) else {}
+    beta = float(sp.get("beta", 0.4))
+    gamma = float(sp.get("gamma", 0.1))
+    i0 = float(sp.get("i0", 5.0))
+    dt = float(sp.get("dt", 0.5))
+    steps = int(sp.get("steps", 200))
+    steps = max(1, min(2000, steps))
+    result = cascade.simulate_sir(
+        n=int(sp.get("n", 1000)),
+        beta=beta,
+        gamma=gamma,
+        i0=i0,
+        dt=dt,
+        steps=steps,
+    )
+    # trim series for payload size
+    stride = max(1, steps // 200)
+    result["series"] = result["series"][::stride]
+    result["note"] = (
+        "Mean-field SIR on a fully mixed population; parameters synthetic (U). "
+        "Not coupled to the road network."
+    )
+    return result
+
+
+def _analysis_mms(params: dict[str, Any]) -> dict[str, Any]:
+    mp = params.get("mms", {}) if isinstance(params.get("mms"), dict) else {}
+    result = mms.mms_convergence(
+        D=float(mp.get("D", 0.01)),
+        L=float(mp.get("L", 1.0)),
+        t_final=float(mp.get("t_final", 0.05)),
+        grid_sizes=tuple(mp.get("grid_sizes", [20, 40, 80])),
+    )
+    result["note"] = "Method of Manufactured Solutions for 1-D heat equation (verification only)."
+    return result
+
+
 _MODULE_FUNCS = {
     "invariants": lambda scenario, run, params: _analysis_invariants(run),
     "demand": lambda scenario, run, params: _analysis_demand(params),
@@ -319,6 +449,10 @@ _MODULE_FUNCS = {
     "resilience": lambda scenario, run, params: _analysis_resilience(run, params),
     "monte_carlo": lambda scenario, run, params: _analysis_monte_carlo(scenario, params),
     "metrics": lambda scenario, run, params: _analysis_metrics(params),
+    "nsga2": lambda scenario, run, params: _analysis_nsga2(scenario, params),
+    "mms": lambda scenario, run, params: _analysis_mms(params),
+    "stackelberg": lambda scenario, run, params: _analysis_stackelberg(scenario, params),
+    "sir": lambda scenario, run, params: _analysis_sir(params),
 }
 
 

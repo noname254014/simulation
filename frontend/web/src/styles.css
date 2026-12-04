@@ -1912,3 +1912,57 @@ table select {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Analysis page */
+.module-picker {
+  border: 1px solid var(--border, #d8dee9);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.module-picker legend {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #64748b);
+  padding: 0 6px;
+}
+.module-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.analysis-module {
+  border-top: 1px solid var(--border, #d8dee9);
+  padding: 10px 0;
+}
+.analysis-module summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.module-error-tag {
+  font-size: 11px;
+  color: #b91c1c;
+  border: 1px solid #b91c1c;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.analysis-json {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: auto;
+  max-height: 480px;
+  margin-top: 8px;
+}

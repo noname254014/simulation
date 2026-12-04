@@ -54,12 +54,17 @@
 | `bandit.py` — LinUCB contextual bandit (§14.3) | Đã có, có test; baseline, chưa R-GCN/CMDP/CPO/shield/OOD |
 | `conformal.py` — split conformal prediction (§14.8) | Đã có, có test |
 | `signals.py` (+) — green-wave offsets closed-form (§5.6 rút gọn) | Đã có, có test; chưa MAXBAND MILP/actuated/max-pressure |
-| `analysis.py` — endpoint phân tích: chạy scenario + 8 module (invariants/demand/assignment/signals/flood2d/resilience/monte_carlo/metrics) | Đã nối: `POST /internal/v1/analysis` (Python), `POST /api/v1/analysis` (Express + standalone Python), có test + smoke test HTTP |
+| `analysis.py` — endpoint phân tích: chạy scenario + 12 module (invariants/demand/assignment/signals/flood2d/resilience/monte_carlo/metrics/nsga2/mms/stackelberg/sir) | Đã nối: `POST /internal/v1/analysis` (Python), `POST /api/v1/analysis` (Express + standalone Python), trang SPA `/analysis`, có test + smoke test HTTP |
+| `nsga2.py` — NSGA-II đơn giản hóa (non-dominated sort + crowding + SBX) (§11) | Đã có, có test; chạy trên surrogate trong analysis, chưa Pareto frontier thật trên CTM |
+| `mms.py` — Method of Manufactured Solutions cho phương trình nhiệt 1-D (§12) | Đã có, có test; order hội tụ ~2 |
+| `games.py` (+) — Stackelberg bilevel liệt kê (§4.5.2 rút gọn) | Đã có, có test; nối vào analysis module `stackelberg` |
+| `cascade.py` (+) — SIR mean-field ODE time series (§15) | Đã có, có test; nối vào analysis module `sir` |
+| `invariants.py` (+) — thêm check tốc độ/mật độ/CFL/bảo toàn cầu (§13) | Đã có, có test; tổng ~8/20 nhóm check |
 
 ### 2.4. Kiểm thử hiện có
 
 - `npm run build`: pass (API + SPA). `npm test`: 1 integration suite pass trên MongoDB (DB `*_test` ngẫu nhiên).
-- Python: **139 tests pass** (`backend/python/tests/` — 59 cũ + 80 mới cho metrics/assignment/signals/flood2d/optimize/resilience, batch 2 và analysis endpoint).
+- Python: **152 tests pass** (`backend/python/tests/` — 59 cũ + 93 mới cho metrics/assignment/signals/flood2d/optimize/resilience, batch 2-3 và analysis endpoint).
 - WebSocket `/ws`: đã kiểm chứng end-to-end (đăng ký → cookie → connect → nhận `simulation.run.started/completed`). Redis ở chế độ `disabled` khi không có `REDIS_URL`; `/health` báo `redis:"disabled"|"ok"|"error"`.
 
 ## 3. Chưa làm / không làm (theo đặc tả)

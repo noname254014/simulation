@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router";
 import { useAuth } from "./auth/AuthContext";
 import { AppShell } from "./components/AppShell";
+import { AnalysisPage } from "./pages/AnalysisPage";
 import { AuthPage } from "./pages/AuthPage";
 import { AdminPage } from "./pages/AdminPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -46,6 +47,7 @@ export function App() {
         <Route path="/scenarios/:id/edit" element={<ScenarioEditorPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/runs/:id" element={<RunDetailPage />} />
+        <Route path="/analysis" element={<AnalysisPage />} />
         <Route path="/admin/users" element={<AdminOnly />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

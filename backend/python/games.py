@@ -88,3 +88,34 @@ def stackelberg_price_of_anarchy_bound() -> float:
     """PoA bound differs for Stackelberg games; return documented value for
     the Pigou-like atomic case is out of scope — provide Roughgarden bound only."""
     return poa_bound(1)
+
+
+def stackelberg_enumerate(
+    leader_actions: list,
+    follower_cost_fn,
+    leader_objective_fn,
+    follower_objective_fn=None,
+) -> dict:
+    """Bilevel Stackelberg by enumeration (§4.5.2 simplified).
+
+    leader_actions: discrete strategy set for the leader.
+    follower_cost_fn(action) -> follower's objective value at its best response
+        (caller computes UE/ Wardrop response internally, e.g. via assignment).
+    leader_objective_fn(action, follower_value) -> leader cost (minimize).
+    Returns best leader action, follower response values, and all candidates.
+    """
+    if not leader_actions:
+        raise ValueError("leader_actions must be non-empty")
+    candidates = []
+    for action in leader_actions:
+        fv = follower_cost_fn(action)
+        lc = leader_objective_fn(action, fv)
+        candidates.append({"action": action, "follower_value": fv, "leader_cost": lc})
+    best = min(candidates, key=lambda c: c["leader_cost"])
+    return {
+        "best_action": best["action"],
+        "best_leader_cost": best["leader_cost"],
+        "best_follower_value": best["follower_value"],
+        "candidates": candidates,
+        "note": "Enumerated bilevel; follower assumed to reach Wardrop UE exactly.",
+    }

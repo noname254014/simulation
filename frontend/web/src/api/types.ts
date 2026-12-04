@@ -127,3 +127,27 @@ export interface ProblemResponse {
   detail: string;
   code: string;
 }
+
+export type AnalysisModuleName =
+  | "invariants"
+  | "demand"
+  | "assignment"
+  | "signals"
+  | "flood2d"
+  | "resilience"
+  | "monte_carlo"
+  | "metrics"
+  | "nsga2"
+  | "mms"
+  | "stackelberg"
+  | "sir";
+
+export interface AnalysisResponse {
+  run_id: string;
+  scenario: ScenarioInput;
+  modules_run: AnalysisModuleName[];
+  module_errors: Record<string, string>;
+  baseline_metrics: Record<string, number>;
+  analyses: Record<string, unknown>;
+  validity: { status: string; message: string };
+}

@@ -74,6 +74,7 @@ class TestRunAnalysis(unittest.TestCase):
             "modules": list(analysis.VALID_MODULES),
             "params": {
                 "monte_carlo": {"n_runs": 2},
+                "nsga2": {"pop_size": 12, "generations": 8},
                 "metrics": {"observed": [1, 2], "simulated": [1.1, 1.9]},
             },
         }

@@ -56,12 +56,12 @@ Khi `REDIS_URL` được cấu hình, các sự kiện được publish qua chan
 ```json
 {
   "inputs": { "...các trường ScenarioRequest như /scenarios..." },
-  "modules": ["invariants", "demand", "assignment", "signals", "flood2d", "resilience", "monte_carlo", "metrics"],
+  "modules": ["invariants", "demand", "assignment", "signals", "flood2d", "resilience", "monte_carlo", "metrics", "nsga2", "mms", "stackelberg", "sir"],
   "params": { "monte_carlo": {"n_runs": 4}, "metrics": {"observed": [...], "simulated": [...]} }
 }
 ```
 
-Engine Python expose cùng chức năng ở `POST /internal/v1/analysis` (token `X-HCOS-Simulator-Token`). Kết quả **không lưu** vào MongoDB — chỉ trả về trực tiếp: `{ run_id, scenario, modules_run, module_errors, baseline_metrics, analyses, validity }`. Mỗi module lỗi được ghi trong `module_errors` mà không làm hỏng các module khác. Tất cả đầu ra mang nhãn synthetic/unverified. Engine Python standalone cũng phục vụ `POST /api/v1/analysis` (yêu cầu đăng nhập).
+Engine Python expose cùng chức năng ở `POST /internal/v1/analysis` (token `X-HCOS-Simulator-Token`). Kết quả **không lưu** vào MongoDB — chỉ trả về trực tiếp: `{ run_id, scenario, modules_run, module_errors, baseline_metrics, analyses, validity }`. Mỗi module lỗi được ghi trong `module_errors` mà không làm hỏng các module khác. Tất cả đầu ra mang nhãn synthetic/unverified. Engine Python standalone cũng phục vụ `POST /api/v1/analysis` (yêu cầu đăng nhập). SPA có trang **Phân tích** (`/analysis`) gọi endpoint này.
 
 ## MongoDB collections và quan hệ
 

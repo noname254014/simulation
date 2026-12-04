@@ -1,5 +1,7 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type {
+  AnalysisModuleName,
+  AnalysisResponse,
   AppUser,
   BasinData,
   EngineResult,
@@ -128,6 +130,16 @@ export const api = createApi({
     >({
       query: (id) => ({ url: `/simulations/${id}/replay`, method: "POST" }),
     }),
+    runAnalysis: builder.mutation<
+      AnalysisResponse,
+      {
+        inputs: ScenarioInput;
+        modules: AnalysisModuleName[];
+        params?: Record<string, unknown>;
+      }
+    >({
+      query: (body) => ({ url: "/analysis", method: "POST", body }),
+    }),
     compareRuns: builder.query<
       {
         base_run_id: string;
@@ -174,6 +186,7 @@ export const {
   useDeleteScenarioMutation,
   useRunsQuery,
   useRunQuery,
+  useRunAnalysisMutation,
   useCreateRunMutation,
   useReplayMutation,
   useLazyCompareRunsQuery,

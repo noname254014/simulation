@@ -82,3 +82,65 @@ def check_event_order(events: list[tuple], tol: float = 0.0) -> dict[str, Any]:
             if len(bad) >= 10:
                 break
     return {"ok": not bad, "out_of_order": bad, "count": len(events)}
+
+
+def check_speed_bounds(
+    speeds: list[float],
+    free_speeds: list[float],
+    tol: float = 1e-6,
+) -> dict[str, Any]:
+    """INV-speed: realized speeds must not exceed free-flow speed (+tol)
+    and must be non-negative. Pairwise aligned lists."""
+    if len(speeds) != len(free_speeds):
+        return {"ok": False, "error": "length mismatch"}
+    bad = [
+        (i, s, f)
+        for i, (s, f) in enumerate(zip(speeds, free_speeds))
+        if s < -tol or s > f + tol
+    ]
+    return {"ok": not bad, "violations": bad[:50], "count": len(bad)}
+
+
+def check_density_bounds(
+    densities: list[float],
+    jam_densities: list[float],
+    tol: float = 1e-6,
+) -> dict[str, Any]:
+    """INV-density: densities in [0, jam_density + tol]."""
+    if len(densities) != len(jam_densities):
+        return {"ok": False, "error": "length mismatch"}
+    bad = [
+        (i, d, j)
+        for i, (d, j) in enumerate(zip(densities, jam_densities))
+        if d < -tol or d > j + tol
+    ]
+    return {"ok": not bad, "violations": bad[:50], "count": len(bad)}
+
+
+def check_cfl(
+    lam: float,
+    omega: float,
+    tol: float = 1e-9,
+) -> dict[str, Any]:
+    """INV-CFL: Courant numbers must satisfy max(lam, omega) <= 1."""
+    ok = max(lam, omega) <= 1.0 + tol
+    return {"ok": ok, "lambda": lam, "omega": omega, "max": max(lam, omega)}
+
+
+def check_demand_conservation(
+    total_demand: float,
+    entered: float,
+    exited: float,
+    remaining: float,
+    queue: float,
+    tol: float = 1e-6,
+) -> dict[str, Any]:
+    """INV-demand: demand = exited + remaining_in_network + origin_queue."""
+    lhs = exited + remaining + queue
+    err = abs(total_demand - lhs)
+    return {
+        "ok": err <= tol * max(1.0, abs(total_demand)),
+        "demand": total_demand,
+        "accounted": lhs,
+        "abs_error": err,
+    }
