@@ -1,4 +1,16 @@
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import { countUp, popIn } from "../lib/animate";
+
+function parseViNumber(text: string): number | null {
+  const cleaned = text.trim().replace(/\s/g, "");
+  if (!/^-?[\d.,]+$/.test(cleaned)) return null;
+  const normalized = cleaned.includes(",")
+    ? cleaned.replace(/\./g, "").replace(",", ".")
+    : cleaned;
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : null;
+}
 
 export function PageHeading({
   eyebrow,
@@ -36,11 +48,23 @@ export function MetricCard({
   note?: string;
   accent?: "blue" | "green" | "amber" | "red";
 }) {
+  const cardRef = useRef<HTMLElement>(null);
+  const numRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    popIn(cardRef.current);
+    const target = parseViNumber(value);
+    if (target !== null && numRef.current) {
+      countUp(numRef.current, target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
-    <article className={`metric-card metric-${accent}`}>
+    <article ref={cardRef} className={`metric-card metric-${accent}`}>
       <div className="metric-label">{label}</div>
       <div className="metric-value">
-        {value}
+        <span ref={numRef}>{value}</span>
         {unit && <span>{unit}</span>}
       </div>
       {note && <div className="metric-note">{note}</div>}

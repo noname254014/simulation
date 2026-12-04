@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthContext";
 import { useHealthQuery } from "../api/api";
 import { errorMessage } from "../lib/errors";
+import { staggerEntrance } from "../lib/animate";
 import { LoadingScreen, Notice } from "./Ui";
 
 const navigation = [
@@ -20,6 +21,12 @@ export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const health = useHealthQuery();
+  const location = useLocation();
+  const pageRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (pageRef.current) staggerEntrance(pageRef.current);
+  }, [location.pathname]);
 
   if (!user) return <LoadingScreen label="Đang tải tài khoản…" />;
 
@@ -118,7 +125,7 @@ export function AppShell() {
             </button>
           </div>
         </header>
-        <main className="page-content">
+        <main className="page-content" ref={pageRef}>
           {logoutError && <Notice tone="error">{logoutError}</Notice>}
           <Outlet />
         </main>

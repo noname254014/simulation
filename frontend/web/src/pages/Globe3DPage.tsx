@@ -11,6 +11,7 @@ import {
   useRunsQuery,
 } from "../api/api";
 import type { EngineResult, ScenarioInput } from "../api/types";
+import { animate, prefersReducedMotion } from "../lib/animate";
 import { Notice, PageHeading } from "../components/Ui";
 
 /**
@@ -70,11 +71,28 @@ function Sparkline({
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
+  const lineRef = useRef<SVGPolylineElement>(null);
+  const dataKey = data.join(",");
+
+  useEffect(() => {
+    const line = lineRef.current;
+    if (!line || prefersReducedMotion()) return;
+    const length = line.getTotalLength();
+    line.style.strokeDasharray = `${length}`;
+    line.style.strokeDashoffset = `${length}`;
+    animate(line, {
+      strokeDashoffset: [length, 0],
+      duration: 700,
+      ease: "out(3)",
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataKey]);
+
   return (
     <div className="sparkline">
       <div className="sparkline-label">{label}</div>
       <svg width={w} height={height}>
-        <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" />
+        <polyline ref={lineRef} points={pts} fill="none" stroke={color} strokeWidth="1.5" />
       </svg>
     </div>
   );
@@ -159,6 +177,18 @@ export function Globe3DPage() {
 
     const camera = new THREE.PerspectiveCamera(55, mount.clientWidth / mount.clientHeight, 0.1, 5000);
     camera.position.set(0, 280, 460);
+
+    if (!prefersReducedMotion()) {
+      const camFrom = new THREE.Vector3(0, 700, 1050);
+      const camTo = new THREE.Vector3(0, 280, 460);
+      const intro = { t: 0 };
+      animate(intro, {
+        t: 1,
+        duration: 1800,
+        ease: "out(3)",
+        onUpdate: () => camera.position.lerpVectors(camFrom, camTo, intro.t),
+      });
+    }
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -677,6 +707,7 @@ export function Globe3DPage() {
       <section className="panel panel-large">
         <div
           ref={mountRef}
+          className="viewer-mount"
           style={{
             width: "100%",
             height: "60vh",

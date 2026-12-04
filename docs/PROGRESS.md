@@ -14,6 +14,7 @@
 - SPA Vite + React 19 + TypeScript + React Router 8; đăng nhập/đăng ký; `AuthContext` giữ phiên; Redux Toolkit/RTK Query cho dữ liệu máy chủ.
 - Các màn hình: đăng nhập, đăng ký, dashboard, network/basin, danh sách/tạo/sửa/chi tiết kịch bản, lịch sử và chi tiết lượt chạy (replay, so sánh), phân tích module, viewer 3-D `/globe3d`, admin users/audit. Responsive (đã kiểm 360/768/1280 px).
 - Giao diện "mission control" dark theme (viết lại toàn bộ `styles.css`): bảng màu navy/cyan, font Be Vietnam Pro (hỗ trợ dấu tiếng Việt) + JetBrains Mono cho dữ liệu, panel bo góc + glow accent, topbar kính mờ (backdrop-blur), nav active có chỉ báo cyan, metric card có thanh accent trái, trạng thái service dot, auth page 2 cột với art panel. Toàn bộ class hiện có được cover; không đổi markup/API contract.
+- Hiệu ứng anime.js v4 (`src/lib/animate.ts`, tôn trọng `prefers-reduced-motion`): stagger fade-rise khi chuyển route, pop-in + count-up số cho metric card, sparkline vẽ nét (stroke-dashoffset), camera dolly-in khi mở viewer 3-D, fade canvas WebGL, auth page có 3 orb trôi + pulse, nút primary có shine sweep, notice trượt vào, gạch đoạn corridor chạy, nav link gạch chân gradient.
 
 ### 2.2. API (`backend/api`)
 

@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthContext";
 import { errorMessage } from "../lib/errors";
+import { floatLoop, pulseLoop, staggerEntrance } from "../lib/animate";
 
 export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const registering = mode === "register";
@@ -12,6 +13,18 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const artRef = useRef<HTMLElement>(null);
+  const formRef = useRef<HTMLElement>(null);
+  const orbRefs = useRef<(HTMLSpanElement | null)[]>([]);
+
+  useEffect(() => {
+    if (artRef.current) staggerEntrance(artRef.current, 90);
+    if (formRef.current) staggerEntrance(formRef.current, 70);
+    orbRefs.current.forEach((orb, index) => {
+      floatLoop(orb, 20 + index * 10, 5000 + index * 1400);
+      pulseLoop(orb, 3200 + index * 800);
+    });
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,8 +43,23 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
 
   return (
     <main className="auth-page">
-      <section className="auth-art">
+      <section className="auth-art" ref={artRef}>
         <div className="auth-art-grid" />
+        <span
+          className="auth-orb auth-orb-1"
+          data-no-animate
+          ref={(el) => { orbRefs.current[0] = el; }}
+        />
+        <span
+          className="auth-orb auth-orb-2"
+          data-no-animate
+          ref={(el) => { orbRefs.current[1] = el; }}
+        />
+        <span
+          className="auth-orb auth-orb-3"
+          data-no-animate
+          ref={(el) => { orbRefs.current[2] = el; }}
+        />
         <div className="brand auth-brand">
           <div className="brand-mark">H</div>
           <div>
@@ -55,7 +83,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
         <div className="auth-art-footer">LOCAL ENVIRONMENT · NOT FOR REAL-WORLD OPERATIONS</div>
       </section>
       <section className="auth-form-side">
-        <div className="auth-form-wrap">
+        <div className="auth-form-wrap" ref={formRef}>
           <div className="eyebrow">{registering ? "TẠO KHÔNG GIAN LÀM VIỆC" : "CHÀO MỪNG TRỞ LẠI"}</div>
           <h2>{registering ? "Tạo tài khoản" : "Đăng nhập"}</h2>
           <p className="auth-intro">
