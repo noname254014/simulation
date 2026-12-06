@@ -243,7 +243,8 @@ def simulate(
 
 
 # ----------------------------------------------------------------------------- demo scene
-def synthetic_river_plain(nx: int = 56, ny: int = 56, dx: float = 50.0, dy: float = 50.0) -> dict[str, Any]:
+def synthetic_river_plain(nx: int = 56, ny: int = 56, dx: float = 50.0, dy: float = 50.0,
+                          breach_span: int = 1) -> dict[str, Any]:
     """Synthetic river corridor between two levees, with a polder (flood plain) behind the east levee.
 
     The river is a meandering channel held at rest at ``stage_m`` between two levees whose crest is
@@ -273,7 +274,12 @@ def synthetic_river_plain(nx: int = 56, ny: int = 56, dx: float = 50.0, dy: floa
     j0 = int(0.5 * ny)
     x_crest = float(xc[j0, 0] + half_levee)
     crest_col = int(np.clip(round(x_crest / dx - 0.5), 1, nx - 2))
-    cells = [(j, crest_col + k) for j in (j0 - 1, j0, j0 + 1) for k in (-1, 0, 1)]
+    # breach_span is the half-extent of the lowered crest patch: 1 -> 3x3 cells
+    # (short breach), 2 -> 5x5, 3 -> 7x7 (a long breach tearing a bigger section).
+    span = int(max(1, min(3, breach_span)))
+    cells = [(j, crest_col + k)
+             for j in range(max(0, j0 - span), min(ny, j0 + span + 1))
+             for k in range(max(-crest_col, -span), min(nx - 1 - crest_col, span) + 1)]
     return {
         "z": z, "h0": h0, "stage_m": stage, "breach_cells": cells,
         "breach_z_new": float(plain[j0, crest_col] - 0.3),
@@ -299,6 +305,7 @@ def run_flood_scene(
     bed_elevation_m: Sequence[float] | None = None,
     initial_depth_m: Sequence[float] | None = None,
     cfl: float = 0.45,
+    breach_span: int = 1,
 ) -> dict[str, Any]:
     """Run the full SWE on a synthetic or user-supplied terrain and package it for the viewer.
 
@@ -316,7 +323,7 @@ def run_flood_scene(
     if bed_elevation_m is None:
         if initial_depth_m is not None:
             raise SWE2DError("initial_depth_m is only meaningful together with bed_elevation_m")
-        scene = synthetic_river_plain(nx, ny, cell_m, cell_m)
+        scene = synthetic_river_plain(nx, ny, cell_m, cell_m, breach_span=breach_span)
         z0, h0 = scene["z"], scene["h0"]
         if breach_at_s is not None:
             breach = {"time_s": float(breach_at_s), "cells": scene["breach_cells"], "z_new": scene["breach_z_new"]}

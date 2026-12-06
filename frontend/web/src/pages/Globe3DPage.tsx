@@ -190,95 +190,20 @@ function clearGroup(group: THREE.Group) {
   }
 }
 
-function buildProceduralCity(scene: THREE.Scene): THREE.Group {
-  const city = new THREE.Group();
-  // One unified ground plane: urban blocks + corridor in the north,
-  // river/dikes mid-map, floodplain and basin tiles in the south.
+function buildBaseGround(scene: THREE.Scene) {
+  // Bare stage: just the ground plane and grid. All city/river/flood
+  // geometry is built from simulation results — nothing shows by default.
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(860, 780),
-    makeStandardMaterial("#263746", { roughness: 1 }),
+    new THREE.PlaneGeometry(860, 920),
+    makeStandardMaterial("#1b2735", { roughness: 1 }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, -4, 30);
-  city.add(ground);
+  ground.position.set(0, -4, 40);
+  scene.add(ground);
 
-  const grid = new THREE.GridHelper(860, 42, "#536579", "#34495b");
-  grid.position.set(0, -3.85, 30);
-  city.add(grid);
-
-  // River running east-west through the middle of the map. This static
-  // base river is hidden while the SWE-2D terrain (which carries its own
-  // river channel and dikes) is on screen, so only one river shows at a time.
-  const riverGroup = new THREE.Group();
-  const river = new THREE.Mesh(
-    new THREE.BoxGeometry(860, 0.5, 30),
-    makeStandardMaterial("#0e4a68", {
-      roughness: 0.25,
-      metalness: 0.15,
-      transparent: true,
-      opacity: 0.92,
-    }),
-  );
-  river.position.set(0, -3.55, 105);
-  riverGroup.add(river);
-
-  // Dikes flanking the river.
-  for (const z of [84, 126]) {
-    const dike = new THREE.Mesh(
-      new THREE.BoxGeometry(860, 5.5, 5),
-      makeStandardMaterial("#8d99a8", { roughness: 0.9 }),
-    );
-    dike.position.set(0, -0.6, z);
-    riverGroup.add(dike);
-    const dikeCrest = new THREE.Mesh(
-      new THREE.BoxGeometry(860, 0.8, 5.6),
-      makeStandardMaterial("#b6c0cc", { roughness: 0.85 }),
-    );
-    dikeCrest.position.set(0, 2.35, z);
-    riverGroup.add(dikeCrest);
-  }
-  city.add(riverGroup);
-
-  // A fixed, deterministic block layout gives the simulation a spatial frame.
-  // These blocks are illustrative massing, not surveyed buildings.
-  const blocks: Array<[number, number, number, number, number]> = [
-    [-270, -125, 42, 30, 34], [-185, -142, 34, 25, 48], [-80, -132, 48, 34, 27],
-    [55, -135, 36, 32, 44], [165, -132, 50, 30, 30], [270, -128, 40, 36, 52],
-    // South row stays north of the river (z < ~78) so the floodplain
-    // and dikes remain visible as one continuous map.
-    [-260, 52, 42, 32, 42], [-165, 62, 34, 28, 28], [-55, 50, 48, 34, 55],
-    [70, 58, 36, 28, 36], [175, 54, 46, 32, 48], [275, 60, 38, 30, 31],
-  ];
-  blocks.forEach(([x, z, width, depth, height], index) => {
-    const building = new THREE.Mesh(
-      new THREE.BoxGeometry(width, height, depth),
-      makeStandardMaterial(index % 3 === 0 ? "#64748b" : "#475569", {
-        roughness: 0.95,
-      }),
-    );
-    building.position.set(x, height / 2 - 3.5, z);
-    city.add(building);
-  });
-
-  const parkPositions: Array<[number, number]> = [[-320, -60], [320, -55], [0, -215]];
-  for (const [x, z] of parkPositions) {
-    const park = new THREE.Mesh(
-      new THREE.BoxGeometry(70, 1, 55),
-      makeStandardMaterial("#315b4b"),
-    );
-    park.position.set(x, -3.2, z);
-    city.add(park);
-    for (let index = 0; index < 5; index++) {
-      const tree = new THREE.Mesh(
-        new THREE.ConeGeometry(4, 12, 7),
-        makeStandardMaterial("#397b58"),
-      );
-      tree.position.set(x - 25 + index * 12, 4, z + (index % 2 ? 8 : -8));
-      city.add(tree);
-    }
-  }
-  scene.add(city);
-  return riverGroup;
+  const grid = new THREE.GridHelper(860, 44, "#3b4a5c", "#2b3a4d");
+  grid.position.set(0, -3.85, 40);
+  scene.add(grid);
 }
 
 function buildTrafficLayout(
@@ -414,7 +339,7 @@ function buildBasinLayout(
       new THREE.BoxGeometry(side, 0.8, side),
       makeStandardMaterial("#64748b", { roughness: 1 }),
     );
-    ground.position.set(startX + index * spacing, groundY, 335);
+    ground.position.set(startX + index * spacing, groundY, 430);
     ground.userData = { basinCellId: cell.id };
     state.basinGroup.add(ground);
 
@@ -428,7 +353,7 @@ function buildBasinLayout(
         depthWrite: false,
       }),
     );
-    water.position.set(startX + index * spacing, groundY + 0.5, 335);
+    water.position.set(startX + index * spacing, groundY + 0.5, 430);
     water.visible = false;
     state.basinGroup.add(water);
     state.basinCells.push({ ground, water, groundTopY: groundY + 0.4 });
@@ -437,7 +362,7 @@ function buildBasinLayout(
       new THREE.BoxGeometry(1, 6, 1),
       makeStandardMaterial("#94a3b8"),
     );
-    labelAnchor.position.set(startX + index * spacing, groundY + 3, 335 + side / 2 + 3);
+    labelAnchor.position.set(startX + index * spacing, groundY + 3, 430 + side / 2 + 3);
     state.basinGroup.add(labelAnchor);
   });
 }
@@ -454,7 +379,7 @@ function buildUrbanFloodLayout(state: SceneState, result: UrbanFlood2DResult) {
 
   const physicalSpanX = nx * result.grid.dx_m;
   const physicalSpanZ = ny * result.grid.dy_m;
-  const worldUnitsPerMeter = 210 / Math.max(physicalSpanX, physicalSpanZ);
+  const worldUnitsPerMeter = 400 / Math.max(physicalSpanX, physicalSpanZ);
   const tileWorldX = result.grid.dx_m * worldUnitsPerMeter;
   const tileWorldZ = result.grid.dy_m * worldUnitsPerMeter;
   const spanX = nx * tileWorldX;
@@ -513,12 +438,83 @@ function buildUrbanFloodLayout(state: SceneState, result: UrbanFlood2DResult) {
   state.urbanFloodGroup.add(ground, water);
   state.urbanFloodGroundMesh = ground;
   state.urbanFloodWaterMesh = water;
+
+  // City blocks scattered over the higher ground of the floodplain —
+  // deterministic placement so every run shows the same town being flooded.
+  // They sit on the simulated bed, so rising water visibly surrounds them.
+  const buildingPalette = ["#475569", "#64748b", "#3f4c63", "#52637a"];
+  let placed = 0;
+  for (let index = 0; index < count && placed < 42; index++) {
+    const i = index % nx;
+    const j = Math.floor(index / nx);
+    const bed = result.bed_elevation_m[index] ?? 0;
+    // Skip the river channel and the lowest polder floor.
+    if (bed < bedMin + 0.3 * (bedMax - bedMin)) continue;
+    if ((i * 31 + j * 17) % 89 !== 0) continue;
+    const h = 4 + ((i * 13 + j * 7) % 9);
+    const w = tileWorldX * (1.1 + ((i + j) % 3) * 0.35);
+    const d = tileWorldZ * (0.9 + ((i * 3 + j) % 3) * 0.3);
+    const building = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      makeStandardMaterial(buildingPalette[(i + j) % buildingPalette.length] ?? "#475569", { roughness: 0.95 }),
+    );
+    building.position.set(
+      xStart + (i + 0.5) * tileWorldX,
+      (groundTop[index] ?? 0) + h / 2 - 0.15,
+      zStart + (j + 0.5) * tileWorldZ,
+    );
+    state.urbanFloodGroup.add(building);
+    placed += 1;
+  }
+
+  // Travelling wave crests riding the meandering river channel. Only the
+  // synthetic river-plain scene has a channel; custom DEMs get none.
+  const waves: Array<{ mesh: THREE.Mesh; j: number; speed: number; phase: number }> = [];
+  const channelX: number[] = [];
+  const channelZ: number[] = [];
+  let waveSurfaceY = -3;
+  if (terrain && result.scene === "river_plain_breach") {
+    const lx = nx * result.grid.dx_m;
+    const stage = 6.4;
+    for (let j = 0; j < ny; j++) {
+      const xc = (0.32 * lx + 0.04 * lx * Math.sin((2 * Math.PI * 1.2 * (j + 0.5)) / ny));
+      channelX.push(xStart + (xc / result.grid.dx_m) * tileWorldX);
+      channelZ.push(zStart + (j + 0.5) * tileWorldZ);
+      const ci = Math.max(0, Math.min(nx - 1, Math.round(xc / result.grid.dx_m - 0.5)));
+      const channelBed = result.bed_elevation_m[j * nx + ci] ?? bedMin;
+      waveSurfaceY = Math.max(waveSurfaceY,
+        -3.2 + (stage - channelBed) * groundVerticalScale + 0.4);
+    }
+    const waveGeo = new THREE.BoxGeometry(tileWorldX * 1.5, 0.45, tileWorldZ * 2.6);
+    for (let w = 0; w < 12; w++) {
+      const mesh = new THREE.Mesh(
+        waveGeo,
+        makeStandardMaterial("#bae6fd", {
+          transparent: true, opacity: 0.4, roughness: 0.3, metalness: 0.05, depthWrite: false,
+        }),
+      );
+      mesh.visible = false;
+      state.urbanFloodGroup.add(mesh);
+      waves.push({
+        mesh,
+        j: (w / 12) * (ny - 1),
+        speed: ny / 55 + (w % 3) * 0.04,
+        phase: (w * Math.PI) / 6,
+      });
+    }
+  }
+
   state.urbanFloodGroup.userData = {
     nx, ny, tileWorldX, tileWorldZ, xStart, zStart, groundTop, bedMin,
     groundVerticalScale,
     waterScale: terrain ? 2.4 : WATER_VERTICAL_EXAGGERATION,
     wetThreshold: terrain ? 0.02 : 1e-6,
     breached: false,
+    waves,
+    channelX,
+    channelZ,
+    waveSurfaceY,
+    waveBoost: 1,
   };
 }
 
@@ -543,7 +539,11 @@ function applyUrbanFloodFrame(
     nx: number; ny: number; tileWorldX: number; tileWorldZ: number; xStart: number; zStart: number;
     groundTop: number[]; bedMin: number; groundVerticalScale: number; waterScale: number;
     wetThreshold: number; breached: boolean;
+    waves?: Array<{ mesh: THREE.Mesh; j: number; speed: number; phase: number }>;
+    channelX?: number[]; channelZ?: number[]; waveSurfaceY?: number; waveBoost?: number;
   };
+  // After the dike fails, surge waves run harder — bigger, faster, brighter.
+  metadata.waveBoost = result.breach && frame.t_s >= result.breach.time_s ? 1.8 : 1;
   const dummy = new THREE.Object3D();
   const hiddenScale = new THREE.Vector3(0, 0, 0);
   // Dike breach: the crest cells drop to their post-breach bed level once t >= breach time.
@@ -689,6 +689,7 @@ export function Globe3DPage() {
   const [showSweWater, setShowSweWater] = useState(true);
   const [showFloodSheet, setShowFloodSheet] = useState(true);
   const [sweMethod, setSweMethod] = useState<"local_inertial" | "diffusive_wave">("local_inertial");
+  const [breachSpan, setBreachSpan] = useState<1 | 2 | 3>(1);
   const [sweResult, setSweResult] = useState<UrbanFlood2DResult | null>(null);
   const [sweFrameIndex, setSweFrameIndex] = useState(0);
   const [swePlaying, setSwePlaying] = useState(false);
@@ -714,6 +715,9 @@ export function Globe3DPage() {
   const seriesLength = Math.max(trafficSeries.length, floodSeries.length);
   const currentTrafficPoint = trafficSeries[Math.min(minuteIndex, Math.max(0, trafficSeries.length - 1))];
   const currentFloodPoint = floodSeries[Math.min(minuteIndex, Math.max(0, floodSeries.length - 1))];
+  // Nothing simulation-derived is visible until a run produces results.
+  const simActiveRef = useRef(false);
+  simActiveRef.current = !!result || !!sweResult;
 
   const runLive = async () => {
     setFormError("");
@@ -751,6 +755,7 @@ export function Globe3DPage() {
                   breach_at_s: Math.round(Math.min(480, 0.3 * horizonSeconds)),
                   manning_n: 0.04,
                   n_frames: 31,
+                  breach_span: breachSpan,
                 },
               }
             : {
@@ -806,7 +811,7 @@ export function Globe3DPage() {
       0.1,
       4000,
     );
-    camera.position.set(0, 270, 430);
+    camera.position.set(0, 300, 540);
     if (!prefersReducedMotion()) {
       const intro = { t: 0 };
       animate(intro, {
@@ -837,7 +842,7 @@ export function Globe3DPage() {
     fillLight.position.set(260, 180, -250);
     scene.add(fillLight);
 
-    const baseRiverGroup = buildProceduralCity(scene);
+    buildBaseGround(scene);
     const trafficGroup = new THREE.Group();
     const basinGroup = new THREE.Group();
     const urbanFloodGroup = new THREE.Group();
@@ -846,7 +851,7 @@ export function Globe3DPage() {
     // Rising flood sheet: a translucent water plane covering the whole
     // scene whose level is driven by the simulated max depth per minute.
     const floodSheet = new THREE.Mesh(
-      new THREE.PlaneGeometry(860, 660),
+      new THREE.PlaneGeometry(860, 920),
       new THREE.MeshStandardMaterial({
         color: "#0ea5e9",
         transparent: true,
@@ -858,7 +863,7 @@ export function Globe3DPage() {
       }),
     );
     floodSheet.rotation.x = -Math.PI / 2;
-    floodSheet.position.set(0, -1000, 30);
+    floodSheet.position.set(0, -1000, 40);
     scene.add(floodSheet);
 
     const state: SceneState = {
@@ -887,21 +892,22 @@ export function Globe3DPage() {
     setSceneReady(true);
 
     let animationFrame = 0;
+    let lastFrameMs = performance.now();
     const render = () => {
       if (disposed) return;
       animationFrame = window.requestAnimationFrame(render);
+      const nowMs = performance.now();
+      const dt = Math.min(0.05, (nowMs - lastFrameMs) / 1000);
+      lastFrameMs = nowMs;
       const layers = layerRef.current;
-      trafficGroup.visible = layers.links || layers.vehicles;
+      const simActive = simActiveRef.current;
+      trafficGroup.visible = simActive && (layers.links || layers.vehicles);
       urbanFloodGroup.visible = layers.swe && urbanFloodGroup.visible;
-      // The static base river/dikes step aside while the SWE-2D terrain
-      // is shown — it carries its own river channel, so only one river
-      // is ever visible.
-      baseRiverGroup.visible = !urbanFloodGroup.visible;
       state.trafficCellMeshes.forEach((mesh) => { mesh.visible = layers.links; });
       if (state.vehicleMesh) state.vehicleMesh.visible = layers.vehicles && state.vehicleMesh.visible;
       state.basinCells.forEach((cell) => {
-        cell.ground.visible = layers.cells;
-        cell.water.visible = layers.water && cell.water.visible;
+        cell.ground.visible = simActive && layers.cells;
+        cell.water.visible = simActive && layers.water && cell.water.visible;
       });
       // Gentle opacity breathing on the SWE water sheet so the flood
       // surface reads as living water rather than a static overlay.
@@ -909,6 +915,34 @@ export function Globe3DPage() {
       if (floodWater && state.urbanFloodGroup.visible) {
         floodWater.material.opacity =
           0.72 * (0.9 + 0.1 * Math.sin(performance.now() / 1200));
+      }
+      // River surge waves: crests travel downstream along the meandering
+      // channel and surge harder once the dike has breached.
+      const floodGroup = state.urbanFloodGroup;
+      const waveMeta = floodGroup.userData as {
+        waves?: Array<{ mesh: THREE.Mesh; j: number; speed: number; phase: number }>;
+        channelX?: number[]; channelZ?: number[]; waveSurfaceY?: number; waveBoost?: number; ny?: number;
+      };
+      if (waveMeta.waves?.length && floodGroup.visible && waveMeta.channelX && waveMeta.channelZ) {
+        const boost = waveMeta.waveBoost ?? 1;
+        const ny = waveMeta.ny ?? waveMeta.channelX.length;
+        const pulse = 0.55 + 0.45 * Math.sin(nowMs / 350);
+        for (const wave of waveMeta.waves) {
+          wave.j += wave.speed * dt * boost;
+          if (wave.j >= ny - 1) wave.j -= ny - 1;
+          const j0 = Math.floor(wave.j);
+          const j1 = Math.min(ny - 1, j0 + 1);
+          const f = wave.j - j0;
+          const x = (waveMeta.channelX[j0] ?? 0) * (1 - f) + (waveMeta.channelX[j1] ?? 0) * f;
+          const z = (waveMeta.channelZ[j0] ?? 0) * (1 - f) + (waveMeta.channelZ[j1] ?? 0) * f;
+          wave.mesh.position.set(x, (waveMeta.waveSurfaceY ?? 0) + 0.3 * Math.sin(nowMs / 300 + wave.phase), z);
+          const material = wave.mesh.material as THREE.MeshStandardMaterial;
+          material.opacity = 0.55 * pulse * Math.min(1, boost);
+          material.color.set(boost > 1 ? "#e0f2fe" : "#bae6fd");
+          wave.mesh.visible = true;
+        }
+      } else if (waveMeta.waves) {
+        waveMeta.waves.forEach((wave) => { wave.mesh.visible = false; });
       }
       // Ease the flood sheet toward its target level so the rise reads
       // as gradual inundation rather than a step change per snapshot.
@@ -1009,7 +1043,7 @@ export function Globe3DPage() {
     applyUrbanFloodFrame(state, sweResult, sweFrameIndex, showSweWater);
     // Frame the new 2-D flood grid (centred at z = 160): glide the camera
     // over with animejs instead of snapping, so the reveal reads as a shot.
-    const camTo = new THREE.Vector3(0, 175, 470);
+    const camTo = new THREE.Vector3(0, 210, 580);
     const tgtTo = new THREE.Vector3(0, 4, 160);
     if (prefersReducedMotion()) {
       state.camera.position.copy(camTo);
@@ -1245,6 +1279,14 @@ export function Globe3DPage() {
             <select value={sweMethod} onChange={(event) => setSweMethod(event.target.value as "local_inertial" | "diffusive_wave")}>
               <option value="local_inertial">Local inertial</option>
               <option value="diffusive_wave">Diffusive wave</option>
+            </select>
+          </label>
+          <label className="field" style={{ minWidth: 170 }}>
+            <span>Cấp độ vỡ đê</span>
+            <select value={breachSpan} onChange={(event) => setBreachSpan(Number(event.target.value) as 1 | 2 | 3)}>
+              <option value={1}>Nhỏ — 1 đoạn ngắn</option>
+              <option value={2}>Vừa — 1 đoạn dài</option>
+              <option value={3}>Lớn — 1 đoạn rất dài</option>
             </select>
           </label>
           <button className="button button-outline" onClick={() => void runUrbanFlood2D("urban_flood2d")} disabled={sweRunState.isLoading}>

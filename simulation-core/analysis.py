@@ -883,6 +883,7 @@ def _analysis_swe2d(scenario: dict[str, Any], run: dict[str, Any], params: dict[
             bed_elevation_m=fp.get("bed_elevation_m"),
             initial_depth_m=fp.get("initial_depth_m"),
             cfl=float(fp.get("cfl", 0.45)),
+            breach_span=int(fp.get("breach_span", 1)),
         )
     except swe2d.SWE2DError as exc:
         raise ValueError(str(exc)) from exc
