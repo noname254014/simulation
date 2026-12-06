@@ -4,8 +4,16 @@ import { createApp } from "./app.js";
 import { attachWebSocket } from "./ws.js";
 import { closeRedis } from "./lib/redis.js";
 
-const host = process.env.API_HOST ?? "127.0.0.1";
-const port = Number(process.env.API_PORT ?? 4000);
+/*const host = process.env.API_HOST ?? "127.0.0.1";
+const port = Number(process.env.API_PORT ?? 4000);*/
+
+const host =
+  process.env.API_HOST ??
+  (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+
+const port = Number(
+  process.env.PORT ?? process.env.API_PORT ?? 4000
+);
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("API_PORT must be an integer from 1 to 65535.");
