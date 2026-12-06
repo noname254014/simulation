@@ -5,14 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api, useHealthQuery } from "../api/api";
 import { errorMessage } from "../lib/errors";
 import { subscribeRunEvents } from "../lib/runEvents";
-import {
-  headingReveal,
-  navSettle,
-  pageTimeline,
-  pulseLoop,
-  revealOnScroll,
-  scrollProgress,
-} from "../lib/animate";
+import { navSettle, pulseLoop, scrollProgress } from "../lib/animate";
 import { LoadingScreen, Notice } from "./Ui";
 
 const navigation = [
@@ -31,23 +24,10 @@ export function AppShell() {
   const [logoutError, setLogoutError] = useState("");
   const health = useHealthQuery();
   const location = useLocation();
-  const pageRef = useRef<HTMLElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const stateDotRef = useRef<HTMLSpanElement>(null);
   const dispatch = useDispatch();
-
-  // Choreographed route entrance: heading word-reveal, panel timeline,
-  // then scroll reveals for below-fold panels.
-  useEffect(() => {
-    const el = pageRef.current;
-    if (el) {
-      pageTimeline(el);
-      headingReveal(el);
-      const t = window.setTimeout(() => revealOnScroll(el), 650);
-      return () => window.clearTimeout(t);
-    }
-  }, [location.pathname]);
 
   // Spring-settle the sidebar link that just became active.
   useEffect(() => {
@@ -175,7 +155,7 @@ export function AppShell() {
           </div>
         </header>
         <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
-        <main className="page-content" ref={pageRef}>
+        <main className="page-content">
           {logoutError && <Notice tone="error">{logoutError}</Notice>}
           <Outlet />
         </main>
