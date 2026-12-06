@@ -4,11 +4,10 @@
 
 *Hệ thống mô phỏng giao thông – thủy văn đa miền cho đô thị Hà Nội trên nền dữ liệu tổng hợp, có thể lặp lại và kiểm chứng vật lý.*
 
-- **Giảng viên hướng dẫn:** [Họ tên giảng viên]
-- **Nhóm thực hiện:** Nhóm [số nhóm]
-- **Lớp / Khóa:** [lớp] — [khóa]
-- **Ngày nộp:** [ngày/tháng/năm]
-- **Phiên bản:** 2.1 — cập nhật theo source snapshot ngày 06/12/2026
+- **Giảng viên hướng dẫn:** Trương Tuấn Anh
+- **Nhóm thực hiện:** Nhóm 4
+- **Lớp / Khóa:** [RIPT1306-20261-06] — [2025]
+
 
 > **Lưu ý phạm vi (đọc trước):** Các tài liệu `../_hanoi-city-os-archive/docs/project-guide/01_SYSTEM_ARCHITECTURE.md` và `02_MATH_AND_PHYSICS.md` mô tả kiến trúc đích của Hanoi City OS. Repository hiện tại là **prototype full-stack chạy cục bộ** theo quyết định DEC-003: Express 5/TypeScript, Vite/React/Three.js, Python simulation engine và MongoDB/Mongoose. Dữ liệu mạng đường, lưu vực, cảnh SWE-2D và phần lớn tham số đang là **synthetic/placeholder (nhãn U)**, chưa hiệu chuẩn bằng quan trắc Hà Nội. Bản source snapshot này có **35 module phân tích**, **254 Python test**. Báo cáo phân biệt rõ mô phỏng chính CTM + Flood-lite, các module phân tích chạy riêng và lớp trực quan hóa 3-D; không coi mô hình demo là hệ thống dự báo/vận hành đô thị.
 
@@ -21,15 +20,15 @@
 
 | STT | Họ và tên | MSSV | Vai trò | Tỷ trọng |
 |-----|-----------|------|---------|----------|
-| 1 | [Họ tên TV1] | [MSSV] | Frontend & trải nghiệm (`frontend/web`) | ~33% |
-| 2 | [Họ tên TV2] | [MSSV] | Backend API, dữ liệu & vận hành (`backend/api`) | ~33% |
-| 3 | [Họ tên TV3] | [MSSV] | Engine mô phỏng & toán–lý (`simulation-core`) | ~34% |
+| 1 | [Trần Thu Trang] | [B25DCCC231] | Frontend & trải nghiệm (`frontend/web`) | ~33% |
+| 2 | [Đinh Quốc Tuấn] | [B25DCCC250] | Backend API, dữ liệu & vận hành (`backend/api`) | ~33% |
+| 3 | [Phạm Ngọc Trung Hiếu] | [B25DCCC068] | Engine mô phỏng & toán–lý (`simulation-core`) | ~34% |
 
 **Phân công chi tiết:** xem [Phụ lục E](#phụ-lục-e--bảng-phân-công-công-việc).
 
 ## LỜI CẢM ƠN
 
-[Nhóm xin chân thành cảm ơn giảng viên hướng dẫn [Họ tên] đã tận tình định hướng đề tài, góp ý kiến trúc và hỗ trợ trong suốt quá trình thực hiện đồ án. Nhóm cũng cảm ơn các thầy cô trong bộ môn đã truyền đạt nền tảng kiến trúc phần mềm và toán–lý mô phỏng cần thiết cho đề tài này.]
+[Nhóm xin chân thành cảm ơn giảng viên hướng dẫn [Trương Tuấn Anh] đã tận tình định hướng đề tài, góp ý kiến trúc và hỗ trợ trong suốt quá trình thực hiện bài tập lớn. Nhóm cũng cảm ơn thầy trong bộ môn đã truyền đạt nền tảng kiến trúc phần mềm mô phỏng cần thiết cho đề tài này.]
 
 ## NHẬN XÉT CỦA GIẢNG VIÊN
 
