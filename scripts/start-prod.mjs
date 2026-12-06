@@ -20,6 +20,7 @@ const env = {
   NODE_ENV: "production",
 
   // Express nhận request từ Render.
+  NODE_ENV: "production",
   API_HOST: "0.0.0.0",
 
   // Express phục vụ React đã build.
