@@ -192,25 +192,58 @@ function clearGroup(group: THREE.Group) {
 
 function buildProceduralCity(scene: THREE.Scene) {
   const city = new THREE.Group();
+  // One unified ground plane: urban blocks + corridor in the north,
+  // river/dikes mid-map, floodplain and basin tiles in the south.
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(760, 520),
+    new THREE.PlaneGeometry(860, 780),
     makeStandardMaterial("#263746", { roughness: 1 }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -4;
+  ground.position.set(0, -4, 30);
   city.add(ground);
 
-  const grid = new THREE.GridHelper(760, 38, "#536579", "#34495b");
-  grid.position.y = -3.85;
+  const grid = new THREE.GridHelper(860, 42, "#536579", "#34495b");
+  grid.position.set(0, -3.85, 30);
   city.add(grid);
+
+  // River running east-west through the middle of the map.
+  const river = new THREE.Mesh(
+    new THREE.BoxGeometry(860, 0.5, 30),
+    makeStandardMaterial("#0e4a68", {
+      roughness: 0.25,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.92,
+    }),
+  );
+  river.position.set(0, -3.55, 105);
+  city.add(river);
+
+  // Dikes flanking the river — the SWE flood breaches through these.
+  for (const z of [84, 126]) {
+    const dike = new THREE.Mesh(
+      new THREE.BoxGeometry(860, 5.5, 5),
+      makeStandardMaterial("#8d99a8", { roughness: 0.9 }),
+    );
+    dike.position.set(0, -0.6, z);
+    city.add(dike);
+    const dikeCrest = new THREE.Mesh(
+      new THREE.BoxGeometry(860, 0.8, 5.6),
+      makeStandardMaterial("#b6c0cc", { roughness: 0.85 }),
+    );
+    dikeCrest.position.set(0, 2.35, z);
+    city.add(dikeCrest);
+  }
 
   // A fixed, deterministic block layout gives the simulation a spatial frame.
   // These blocks are illustrative massing, not surveyed buildings.
   const blocks: Array<[number, number, number, number, number]> = [
     [-270, -125, 42, 30, 34], [-185, -142, 34, 25, 48], [-80, -132, 48, 34, 27],
     [55, -135, 36, 32, 44], [165, -132, 50, 30, 30], [270, -128, 40, 36, 52],
-    [-260, 125, 42, 32, 42], [-165, 132, 34, 28, 28], [-55, 130, 48, 34, 55],
-    [70, 130, 36, 28, 36], [175, 132, 46, 32, 48], [275, 125, 38, 30, 31],
+    // South row stays north of the river (z < ~78) so the floodplain
+    // and dikes remain visible as one continuous map.
+    [-260, 52, 42, 32, 42], [-165, 62, 34, 28, 28], [-55, 50, 48, 34, 55],
+    [70, 58, 36, 28, 36], [175, 54, 46, 32, 48], [275, 60, 38, 30, 31],
   ];
   blocks.forEach(([x, z, width, depth, height], index) => {
     const building = new THREE.Mesh(
@@ -223,7 +256,7 @@ function buildProceduralCity(scene: THREE.Scene) {
     city.add(building);
   });
 
-  const parkPositions: Array<[number, number]> = [[-320, 40], [320, 35], [0, -205]];
+  const parkPositions: Array<[number, number]> = [[-320, -60], [320, -55], [0, -215]];
   for (const [x, z] of parkPositions) {
     const park = new THREE.Mesh(
       new THREE.BoxGeometry(70, 1, 55),
@@ -376,7 +409,7 @@ function buildBasinLayout(
       new THREE.BoxGeometry(side, 0.8, side),
       makeStandardMaterial("#64748b", { roughness: 1 }),
     );
-    ground.position.set(startX + index * spacing, groundY, 155);
+    ground.position.set(startX + index * spacing, groundY, 335);
     ground.userData = { basinCellId: cell.id };
     state.basinGroup.add(ground);
 
@@ -390,7 +423,7 @@ function buildBasinLayout(
         depthWrite: false,
       }),
     );
-    water.position.set(startX + index * spacing, groundY + 0.5, 155);
+    water.position.set(startX + index * spacing, groundY + 0.5, 335);
     water.visible = false;
     state.basinGroup.add(water);
     state.basinCells.push({ ground, water, groundTopY: groundY + 0.4 });
@@ -399,7 +432,7 @@ function buildBasinLayout(
       new THREE.BoxGeometry(1, 6, 1),
       makeStandardMaterial("#94a3b8"),
     );
-    labelAnchor.position.set(startX + index * spacing, groundY + 3, 155 + side / 2 + 3);
+    labelAnchor.position.set(startX + index * spacing, groundY + 3, 335 + side / 2 + 3);
     state.basinGroup.add(labelAnchor);
   });
 }
@@ -422,7 +455,7 @@ function buildUrbanFloodLayout(state: SceneState, result: UrbanFlood2DResult) {
   const spanX = nx * tileWorldX;
   const spanZ = ny * tileWorldZ;
   const xStart = -spanX / 2;
-  const zStart = 255 - spanZ / 2;
+  const zStart = 160 - spanZ / 2;
   const bedMin = result.bed_elevation_m.reduce((minimum, value) => Math.min(minimum, value), Number.POSITIVE_INFINITY);
   const terrain = result.method === "shallow_water";
   const groundVerticalScale = terrain ? TERRAIN_VERTICAL_SCALE : 5;
@@ -962,10 +995,10 @@ export function Globe3DPage() {
     if (!state || !sweResult) return;
     buildUrbanFloodLayout(state, sweResult);
     applyUrbanFloodFrame(state, sweResult, sweFrameIndex, showSweWater);
-    // Frame the new 2-D flood grid (centred at z = 255): glide the camera
+    // Frame the new 2-D flood grid (centred at z = 160): glide the camera
     // over with animejs instead of snapping, so the reveal reads as a shot.
     const camTo = new THREE.Vector3(0, 175, 470);
-    const tgtTo = new THREE.Vector3(0, 4, 255);
+    const tgtTo = new THREE.Vector3(0, 4, 160);
     if (prefersReducedMotion()) {
       state.camera.position.copy(camTo);
       state.controls.target.copy(tgtTo);
@@ -1078,7 +1111,7 @@ export function Globe3DPage() {
       <PageHeading
         eyebrow="TRỰC QUAN 3-D"
         title="Địa hình & mô phỏng"
-        description="Mạng CTM 4 tuyến × các ô 150 m và lưu vực Flood-lite được dựng từ dữ liệu mô phỏng thật. Bố cục 3D là không gian tổng hợp, chưa phải bản đồ địa lý Hà Nội hoặc DEM đã khảo sát."
+        description="Một bản đồ thống nhất: đô thị và hành lang CTM phía bắc, sông và đê ở giữa, đồng bằng ngập SWE-2D và lưu vực Flood-lite phía nam. Dữ liệu mô phỏng là thật; bố cục không gian là tổng hợp, chưa phải bản đồ địa lý Hà Nội hoặc DEM đã khảo sát."
       />
       {formError && <Notice tone="error">{formError}</Notice>}
       {runState.isError && <Notice tone="error">Tạo scenario/run thất bại.</Notice>}
