@@ -1,48 +1,127 @@
 # Hanoi City OS
 
-Prototype full-stack mô phỏng đô thị trên **dữ liệu tổng hợp**: giao thông CTM, ngập Flood-lite, 35 module phân tích toán–lý, và viewer 3-D (Three.js). Không phải hệ thống vận hành — kết quả chưa hiệu chuẩn, nhãn U.
+Prototype full-stack mô phỏng đô thị trên **dữ liệu tổng hợp**: giao thông CTM, ngập Flood-lite/SWE-2D, ~50 module phân tích toán–lý, và viewer 3-D (Three.js). Không phải hệ thống vận hành — kết quả chưa hiệu chuẩn, nhãn U.
 
-## Stack
+## Cấu trúc
 
-| Tầng | Công nghệ |
-|---|---|
-| Web | Vite + React 19 + TS + RTK Query + Three.js |
-| API | Express 5 + TypeScript + Mongoose (MongoDB) |
-| Engine | Python 3.10+ (NumPy/SciPy), HTTP loopback nội bộ |
+```
+simulation/
+├── backend/
+│   └── api/            # Express 5 + TypeScript + Mongoose REST API + WebSocket /ws
+├── frontend/
+│   └── web/            # Vite + React 19 + TypeScript + RTK Query + Three.js
+├── simulation-core/    # Python engine: simulator.py, analysis.py (~50 modules), server.py
+├── docs/               # API.md, OPERATIONS.md, BAO_CAO_DO_AN.md, giải thích.md
+└── scripts/dev.mjs     # launcher dev: chạy đồng thời 3 tiến trình
+```
 
-## Chạy
+## Yêu cầu
 
-Yêu cầu: Node.js 24+, Python 3.10+, MongoDB đang chạy.
+| Thành phần | Phiên bản | Ghi chú |
+|---|---|---|
+| Node.js | ≥ 24 | npm workspaces |
+| Python | ≥ 3.10 | engine `simulation-core/` |
+| MongoDB | bất kỳ | **bắt buộc** cho auth/session/dữ liệu |
+| pip packages | `numpy`, `scipy`, `sympy` | `analysis.py` import trực tiếp — thiếu sẽ crash engine |
+
+```powershell
+pip install numpy scipy sympy
+```
+
+## Chạy nhanh
 
 ```powershell
 npm install
-Copy-Item .env.example .env   # sửa MONGODB_URI nếu cần
-npm run dev                   # Vite :5173 · API :4000 · Python simulator
+Copy-Item .env.example .env    # PowerShell; Linux/macOS: cp .env.example .env
+npm run dev                    # khởi động cả 3 tiến trình
 ```
 
-Mở http://127.0.0.1:5173 → đăng ký (vai `analyst`) hoặc seed admin:
+`npm run dev` tự động:
+
+- Sinh `HCOS_SIMULATOR_TOKEN` ngẫu nhiên + cấp port ngẫu nhiên cho simulator
+- Chạy `simulation-core/server.py` (chế độ `HCOS_SIMULATOR_ONLY` — chỉ endpoint nội bộ)
+- Chạy API Express (`tsx watch`) tại `API_PORT`
+- Chạy Vite dev server tại `VITE_PORT`
+
+Mở **http://127.0.0.1:5173**, đăng ký tài khoản analyst đầu tiên qua UI.
+
+### Seed tài khoản admin (một lần)
 
 ```powershell
-$env:ADMIN_EMAIL="admin@example.com"; $env:ADMIN_PASSWORD="<mat-khau-manh>"
+# thêm vào .env:
+# ADMIN_EMAIL=admin@example.com
+# ADMIN_PASSWORD=<mat-khau-manh>
+# ADMIN_NAME=Admin
 npm run db:seed-admin
 ```
 
-## Kiểm tra
+### Kiểm tra sức khỏe
 
 ```powershell
-npm run build && npm run typecheck
-python -m compileall -q simulation-core
+curl http://127.0.0.1:4000/api/v1/health
+# mong đợi: {"status":"ok","database":"connected","simulator":"ok",...}
 ```
 
-> Test suite (Python 254 tests + API integration) đã được di chuyển ra `../_hanoi-city-os-archive/backend/` — không còn trong source.
+## Chạy từng phần riêng
 
-## Tài liệu
+### Chỉ frontend + API (simulator tắt)
 
-- [docs/BAO_CAO_DO_AN.md](docs/BAO_CAO_DO_AN.md) — báo cáo đồ án (kiến trúc, toán–lý, kiểm thử, kết quả)
-- [docs/giải thích.md](docs/giải%20th%C3%ADch.md) — giải thích chi tiết từng file/hàm/module
-- [docs/API.md](docs/API.md) — REST API, vai trò, quan hệ MongoDB
-- [docs/OPERATIONS.md](docs/OPERATIONS.md) — biến môi trường, vận hành, sự cố
+Không khả thi đầy đủ — API cần simulator cho `/api/v1/simulations/*`. Chạy simulator độc lập:
 
-## Giới hạn
+```powershell
+cd simulation-core
+$env:HCOS_SIMULATOR_ONLY="true"; $env:HCOS_SIMULATOR_TOKEN="<token>"; $env:HCOS_SIMULATOR_PORT="8000"
+python server.py
+# terminal khác:
+cd ..; npm run dev --workspace @hcos/api   # set HCOS_SIMULATOR_URL=http://127.0.0.1:8000 trong .env
+```
 
-Mạng/lưu vực/mưa là synthetic; viewer 3-D chưa georeference; lõi mô phỏng mặc định (CTM + Flood-lite) và các solver 2-D (`urban_flood2d`, `swe2d`) **chưa ghép thành một vòng lặp thống nhất** — `swe2d`/`urban_flood2d` hiện chạy như module Analysis riêng.
+### Chỉ Python engine (prototype web cũ, port 8000)
+
+```powershell
+cd simulation-core
+python server.py
+# mở http://127.0.0.1:8000 — static UI nội bộ của engine
+```
+
+### Production-ish (Express phục vụ SPA tĩnh)
+
+```powershell
+npm run build                  # build api (tsc) + web (vite)
+# .env: NODE_ENV=production, WEB_DIST=frontend/web/dist
+npm run dev --workspace @hcos/api
+```
+
+## Biến môi trường chính
+
+Xem đầy đủ trong `.env.example` và `docs/OPERATIONS.md`. Quan trọng:
+
+| Biến | Ý nghĩa |
+|---|---|
+| `MONGODB_URI` | bắt buộc — MongoDB connection string |
+| `API_PORT` / `VITE_PORT` | mặc định 4000 / 5173 |
+| `ALLOWED_ORIGINS` | CSRF same-origin cho mutation |
+| `HCOS_SIMULATOR_*` | chỉ set khi chạy API + simulator **riêng** (token, URL, port) |
+| `REDIS_URL` | tùy chọn — fan-out WebSocket giữa nhiều instance API |
+
+⚠️ `HCOS_SIMULATOR_TOKEN` là server-only — **không** đặt trong biến `VITE_*`.
+
+## Lệnh khác
+
+```powershell
+npm run typecheck    # tsc --noEmit cả api + web
+npm run build        # build production cả 2 workspace
+```
+
+Dừng dev: `Ctrl+C` (dừng cả 3 tiến trình). Chạy riêng: kill theo cổng.
+
+## Sự cố thường gặp
+
+| Triệu chứng | Nguyên nhân | Xử lý |
+|---|---|---|
+| `database:"error"` trong `/api/v1/health` | MongoDB chưa chạy / sai URI | bật MongoDB, kiểm `MONGODB_URI` |
+| `simulator:"error"` | thiếu `numpy/scipy/sympy` hoặc sai token | `pip install numpy scipy sympy` |
+| Login 403 / CSRF | `ALLOWED_ORIGINS` thiếu origin | thêm `http://127.0.0.1:5173` |
+| Port bận | process cũ chưa chết | kill theo cổng hoặc đổi `API_PORT`/`VITE_PORT` |
+
+Chi tiết vận hành: `docs/OPERATIONS.md`. API contract: `docs/API.md`.
