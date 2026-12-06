@@ -107,10 +107,10 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
               </label>
             )}
             <label className="field">
-              <span>Email</span>
+              <span>{registering ? "Email" : "Email hoặc tên đăng nhập"}</span>
               <input
-                type="email"
-                autoComplete="email"
+                type={registering ? "email" : "text"}
+                autoComplete={registering ? "email" : "username"}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 maxLength={254}

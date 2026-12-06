@@ -11,6 +11,7 @@ export type UserRole = "viewer" | "analyst" | "admin";
 export interface UserFields {
   name: string;
   email: string;
+  username?: string;
   passwordHash: string;
   role: UserRole;
   createdAt?: Date;
@@ -28,6 +29,14 @@ const userSchema = new Schema<UserFields>(
       trim: true,
       unique: true,
       maxlength: 254,
+    },
+    username: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      unique: true,
+      sparse: true,
+      maxlength: 32,
     },
     passwordHash: { type: String, required: true, select: false },
     role: {

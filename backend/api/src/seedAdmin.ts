@@ -10,6 +10,13 @@ export async function ensureAdminAccount(
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
   const name = process.env.ADMIN_NAME?.trim() || "System administrator";
+  const username =
+    process.env.ADMIN_USERNAME?.trim().toLowerCase() || "admin";
+  if (!/^[a-z0-9][a-z0-9_.-]{1,31}$/.test(username)) {
+    throw new Error(
+      "ADMIN_USERNAME must be 2-32 chars: lowercase letters, digits, dot, underscore or dash.",
+    );
+  }
 
   if (!email && !password) {
     if (options.required) {
@@ -28,19 +35,21 @@ export async function ensureAdminAccount(
 
   const existing = await UserModel.findOne({ email });
   if (existing) {
-    if (existing.role !== "admin") {
+    if (existing.role !== "admin" || existing.username !== username) {
       existing.role = "admin";
+      existing.username = username;
       await existing.save();
     }
-    console.log(`Administrator role confirmed for ${email}.`);
+    console.log(`Administrator role confirmed for ${email} (username: ${username}).`);
   } else {
     await UserModel.create({
       name,
       email,
+      username,
       passwordHash: await bcrypt.hash(password, 12),
       role: "admin",
     });
-    console.log(`Administrator account created for ${email}.`);
+    console.log(`Administrator account created for ${email} (username: ${username}).`);
   }
 }
 

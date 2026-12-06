@@ -25,7 +25,7 @@ function bodyObject(value: unknown): Record<string, unknown> {
 function validateCredentials(
   value: unknown,
   registering: boolean,
-): { name?: string; email: string; password: string } {
+): { name?: string; email?: string; username?: string; password: string } {
   const body = bodyObject(value);
   const allowedFields = registering
     ? new Set(["name", "email", "password"])
@@ -39,13 +39,29 @@ function validateCredentials(
     );
   }
 
-  const email =
-    typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const identifier =
+    typeof body.email === "string" ? body.email.trim() : "";
   const password = typeof body.password === "string" ? body.password : "";
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-    throw new HttpError(422, "VALIDATION_FAILED", "Enter a valid email address.");
+  if (registering) {
+    const email = identifier.toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      throw new HttpError(422, "VALIDATION_FAILED", "Enter a valid email address.");
+    }
+    if (password.length < PASSWORD_MIN_LENGTH || password.length > 128) {
+      throw new HttpError(
+        422,
+        "VALIDATION_FAILED",
+        `Password must contain ${PASSWORD_MIN_LENGTH} to 128 characters.`,
+      );
+    }
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (name.length < 2 || name.length > 80) {
+      throw new HttpError(422, "VALIDATION_FAILED", "Name must contain 2 to 80 characters.");
+    }
+    return { name, email, password };
   }
+
   if (password.length < PASSWORD_MIN_LENGTH || password.length > 128) {
     throw new HttpError(
       422,
@@ -54,13 +70,19 @@ function validateCredentials(
     );
   }
 
-  if (!registering) return { email, password };
-
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  if (name.length < 2 || name.length > 80) {
-    throw new HttpError(422, "VALIDATION_FAILED", "Name must contain 2 to 80 characters.");
+  if (identifier.includes("@")) {
+    const email = identifier.toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      throw new HttpError(422, "VALIDATION_FAILED", "Enter a valid email address or username.");
+    }
+    return { email, password };
   }
-  return { name, email, password };
+
+  const username = identifier.toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_.-]{1,31}$/.test(username)) {
+    throw new HttpError(422, "VALIDATION_FAILED", "Enter a valid email address or username.");
+  }
+  return { username, password };
 }
 
 async function createSession(userId: string): Promise<string> {
@@ -91,9 +113,10 @@ export async function login(
   input: unknown,
 ): Promise<{ user: PublicUser; token: string }> {
   const credentials = validateCredentials(input, false);
-  const user = await UserModel.findOne({ email: credentials.email }).select(
-    "+passwordHash",
-  );
+  const filter = credentials.email
+    ? { email: credentials.email }
+    : { username: credentials.username, role: "admin" as const };
+  const user = await UserModel.findOne(filter).select("+passwordHash");
   if (!user || !(await bcrypt.compare(credentials.password, user.passwordHash))) {
     throw new HttpError(401, "AUTH_INVALID_CREDENTIALS", "Email or password is incorrect.");
   }
