@@ -45,9 +45,9 @@ export function ScenariosPage() {
               </Link>
               <p>{scenario.description || "Chưa có mô tả cho kịch bản này."}</p>
               <div className="scenario-tags">
-                <span>{scenario.inputs.duration_minutes} phút</span>
-                <span>{scenario.inputs.demand_pcu_per_hour} PCU/h</span>
-                <span>{scenario.inputs.rainfall_intensity_mm_per_hour} mm/h</span>
+                <span className="scenario-tag">{scenario.inputs.duration_minutes} phút</span>
+                <span className="scenario-tag">{scenario.inputs.demand_pcu_per_hour} PCU/h</span>
+                <span className="scenario-tag">{scenario.inputs.rainfall_intensity_mm_per_hour} mm/h</span>
               </div>
               <div className="scenario-card-footer">
                 <small>Cập nhật {new Date(scenario.updatedAt).toLocaleDateString("vi-VN")}</small>

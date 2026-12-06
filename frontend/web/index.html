@@ -15,6 +15,17 @@
       content="Hanoi City OS - mô phỏng giao thông và thủy văn trên dữ liệu tổng hợp."
     />
     <title>Hanoi City OS</title>
+    <script>
+      try {
+        var theme = localStorage.getItem("hcos-theme");
+        if (!theme) {
+          theme = window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light"
+            : "dark";
+        }
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

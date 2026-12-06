@@ -6,7 +6,7 @@ import { api, useHealthQuery } from "../api/api";
 import { errorMessage } from "../lib/errors";
 import { subscribeRunEvents } from "../lib/runEvents";
 import { navSettle, pulseLoop, scrollProgress } from "../lib/animate";
-import { LoadingScreen, Notice } from "./Ui";
+import { LoadingScreen, Notice, ThemeToggle } from "./Ui";
 
 const navigation = [
   { to: "/", label: "Tổng quan", short: "01", end: true },
@@ -143,6 +143,7 @@ export function AppShell() {
             <span className="breadcrumb-divider">/</span>
             <span>OPERATIONS LAB</span>
           </div>
+          <ThemeToggle />
           <div className="profile-menu">
             <div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div>
             <div className="profile-copy">

@@ -648,6 +648,7 @@ export function Globe3DPage() {
   const [sweMethod, setSweMethod] = useState<"local_inertial" | "diffusive_wave">("local_inertial");
   const [sweResult, setSweResult] = useState<UrbanFlood2DResult | null>(null);
   const [sweFrameIndex, setSweFrameIndex] = useState(0);
+  const [swePlaying, setSwePlaying] = useState(false);
   const [sweError, setSweError] = useState("");
 
   const sceneRef = useRef<SceneState | null>(null);
@@ -726,6 +727,7 @@ export function Globe3DPage() {
       }
       setSweResult(value as UrbanFlood2DResult);
       setSweFrameIndex(0);
+      setSwePlaying(true);
       setShowSweWater(true);
     } catch (error) {
       setSweError(error instanceof Error ? error.message : "Không chạy được SWE-2D.");
@@ -831,6 +833,13 @@ export function Globe3DPage() {
         cell.ground.visible = layers.cells;
         cell.water.visible = layers.water && cell.water.visible;
       });
+      // Gentle opacity breathing on the SWE water sheet so the flood
+      // surface reads as living water rather than a static overlay.
+      const floodWater = state.urbanFloodWaterMesh;
+      if (floodWater && state.urbanFloodGroup.visible) {
+        floodWater.material.opacity =
+          0.72 * (0.9 + 0.1 * Math.sin(performance.now() / 1200));
+      }
       controls.update();
       renderer.render(scene, camera);
     };
@@ -902,10 +911,29 @@ export function Globe3DPage() {
     if (!state || !sweResult) return;
     buildUrbanFloodLayout(state, sweResult);
     applyUrbanFloodFrame(state, sweResult, sweFrameIndex, showSweWater);
-    // Frame the new 2-D flood grid (centred at z = 255) so the result is visible without manual orbiting.
-    state.controls.target.set(0, 4, 255);
-    state.camera.position.set(0, 175, 470);
-    state.controls.update();
+    // Frame the new 2-D flood grid (centred at z = 255): glide the camera
+    // over with animejs instead of snapping, so the reveal reads as a shot.
+    const camTo = new THREE.Vector3(0, 175, 470);
+    const tgtTo = new THREE.Vector3(0, 4, 255);
+    if (prefersReducedMotion()) {
+      state.camera.position.copy(camTo);
+      state.controls.target.copy(tgtTo);
+      state.controls.update();
+    } else {
+      const camFrom = state.camera.position.clone();
+      const tgtFrom = state.controls.target.clone();
+      const tween = { t: 0 };
+      animate(tween, {
+        t: 1,
+        duration: 1200,
+        ease: "out(3)",
+        onUpdate: () => {
+          state.camera.position.lerpVectors(camFrom, camTo, tween.t);
+          state.controls.target.lerpVectors(tgtFrom, tgtTo, tween.t);
+          state.controls.update();
+        },
+      });
+    }
   }, [sweResult, sceneReady]);
 
   useEffect(() => {
@@ -913,6 +941,22 @@ export function Globe3DPage() {
     if (!state || !sweResult) return;
     applyUrbanFloodFrame(state, sweResult, sweFrameIndex, showSweWater);
   }, [sweResult, sweFrameIndex, showSweWater, sceneReady]);
+
+  // Auto-play the SWE snapshots so the flood visibly evolves over the
+  // simulated horizon instead of appearing as one static final state.
+  useEffect(() => {
+    if (!swePlaying || !sweResult) return;
+    const timer = window.setInterval(() => {
+      setSweFrameIndex((index) => {
+        if (index >= sweResult.snapshots.length - 1) {
+          setSwePlaying(false);
+          return index;
+        }
+        return index + 1;
+      });
+    }, 550);
+    return () => window.clearInterval(timer);
+  }, [swePlaying, sweResult]);
 
   // Drive road-cell colours and vehicle markers from the stored CTM state.
   useEffect(() => {
@@ -1184,11 +1228,22 @@ export function Globe3DPage() {
           </div>
           <div className="form-grid">
             <label className="field">
-              <span>Snapshot · t = {currentSweFrame?.t_s.toFixed(2) ?? "0"} s</span>
+              <span>Snapshot · t = {currentSweFrame?.t_s.toFixed(2) ?? "0"} s · frame {sweFrameIndex + 1}/{sweResult.snapshots.length}</span>
               <input type="range" min={0} max={Math.max(0, sweResult.snapshots.length - 1)}
                 value={Math.min(sweFrameIndex, Math.max(0, sweResult.snapshots.length - 1))}
-                onChange={(event) => setSweFrameIndex(Number(event.target.value))} />
+                onChange={(event) => {
+                  setSweFrameIndex(Number(event.target.value));
+                  setSwePlaying(false);
+                }} />
             </label>
+            <div className="button-row" style={{ alignItems: "flex-end" }}>
+              <button
+                className="button button-outline button-small"
+                onClick={() => setSwePlaying((value) => !value)}
+              >
+                {swePlaying ? "Tạm dừng lũ" : "Phát theo thời gian"}
+              </button>
+            </div>
             <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <input type="checkbox" checked={showSweWater} onChange={(event) => setShowSweWater(event.target.checked)} />
               <span>Hiển thị lớp nước SWE-2D</span>

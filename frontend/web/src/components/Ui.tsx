@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { countUp, drawLine, springIn } from "../lib/animate";
 
@@ -189,6 +189,35 @@ export function LineChart<T extends { minute: number }>({
         <span>Phút {points.at(-1)?.minute ?? 0}</span>
       </div>
     </div>
+  );
+}
+
+export function ThemeToggle() {
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    document.documentElement.dataset.theme === "light" ? "light" : "dark",
+  );
+
+  function toggle() {
+    const next = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("hcos-theme", next);
+    } catch {
+      // storage unavailable (private mode) — theme still applies for session
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={toggle}
+      aria-label={theme === "light" ? "Chuyển sang chế độ tối" : "Chuyển sang chế độ sáng"}
+      title={theme === "light" ? "Chế độ tối" : "Chế độ sáng"}
+    >
+      {theme === "light" ? "☾" : "☀"}
+    </button>
   );
 }
 
