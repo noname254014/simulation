@@ -30,7 +30,7 @@ const WORLD_UNITS_PER_CTM_CELL = 30;
 const VEHICLE_MARKERS_PER_CELL = 6;
 const WATER_VERTICAL_EXAGGERATION = 40;
 // Full SWE on terrain: bed and depth share ONE vertical scale so the water surface z + h stays geometrically consistent.
-const TERRAIN_VERTICAL_SCALE = 2.4;
+const TERRAIN_VERTICAL_SCALE = 1.4;
 
 const DEFAULT_INPUTS: ScenarioInput = {
   seed: 7,
@@ -190,7 +190,7 @@ function clearGroup(group: THREE.Group) {
   }
 }
 
-function buildProceduralCity(scene: THREE.Scene) {
+function buildProceduralCity(scene: THREE.Scene): THREE.Group {
   const city = new THREE.Group();
   // One unified ground plane: urban blocks + corridor in the north,
   // river/dikes mid-map, floodplain and basin tiles in the south.
@@ -206,7 +206,10 @@ function buildProceduralCity(scene: THREE.Scene) {
   grid.position.set(0, -3.85, 30);
   city.add(grid);
 
-  // River running east-west through the middle of the map.
+  // River running east-west through the middle of the map. This static
+  // base river is hidden while the SWE-2D terrain (which carries its own
+  // river channel and dikes) is on screen, so only one river shows at a time.
+  const riverGroup = new THREE.Group();
   const river = new THREE.Mesh(
     new THREE.BoxGeometry(860, 0.5, 30),
     makeStandardMaterial("#0e4a68", {
@@ -217,23 +220,24 @@ function buildProceduralCity(scene: THREE.Scene) {
     }),
   );
   river.position.set(0, -3.55, 105);
-  city.add(river);
+  riverGroup.add(river);
 
-  // Dikes flanking the river — the SWE flood breaches through these.
+  // Dikes flanking the river.
   for (const z of [84, 126]) {
     const dike = new THREE.Mesh(
       new THREE.BoxGeometry(860, 5.5, 5),
       makeStandardMaterial("#8d99a8", { roughness: 0.9 }),
     );
     dike.position.set(0, -0.6, z);
-    city.add(dike);
+    riverGroup.add(dike);
     const dikeCrest = new THREE.Mesh(
       new THREE.BoxGeometry(860, 0.8, 5.6),
       makeStandardMaterial("#b6c0cc", { roughness: 0.85 }),
     );
     dikeCrest.position.set(0, 2.35, z);
-    city.add(dikeCrest);
+    riverGroup.add(dikeCrest);
   }
+  city.add(riverGroup);
 
   // A fixed, deterministic block layout gives the simulation a spatial frame.
   // These blocks are illustrative massing, not surveyed buildings.
@@ -274,6 +278,7 @@ function buildProceduralCity(scene: THREE.Scene) {
     }
   }
   scene.add(city);
+  return riverGroup;
 }
 
 function buildTrafficLayout(
@@ -460,11 +465,14 @@ function buildUrbanFloodLayout(state: SceneState, result: UrbanFlood2DResult) {
   const terrain = result.method === "shallow_water";
   const groundVerticalScale = terrain ? TERRAIN_VERTICAL_SCALE : 5;
   const bedMax = result.bed_elevation_m.reduce((maximum, value) => Math.max(maximum, value), Number.NEGATIVE_INFINITY);
-  const groundGeometry = new THREE.BoxGeometry(tileWorldX * 0.97, terrain ? 0.9 : 0.6, tileWorldZ * 0.97);
-  const groundMaterial = makeStandardMaterial(terrain ? "#ffffff" : "#64748b", { roughness: 1 });
-  const lowColor = new THREE.Color("#3f6b4f");
-  const midColor = new THREE.Color("#a39565");
-  const highColor = new THREE.Color("#e7e5e4");
+  // Flat base tiles (not raised blocks) in water tones: the simulated
+  // terrain reads as the map's ground/floodplain rather than a separate
+  // yellow model popping up on top.
+  const groundGeometry = new THREE.BoxGeometry(tileWorldX * 0.995, terrain ? 0.35 : 0.3, tileWorldZ * 0.995);
+  const groundMaterial = makeStandardMaterial(terrain ? "#155e75" : "#164e63", { roughness: 1 });
+  const lowColor = new THREE.Color("#0c4a6e");
+  const midColor = new THREE.Color("#0284c7");
+  const highColor = new THREE.Color("#7dd3fc");
   const rampColor = new THREE.Color();
   const ground = new THREE.InstancedMesh(groundGeometry, groundMaterial, count);
   ground.instanceMatrix.setUsage(THREE.StaticDrawUsage);
@@ -483,7 +491,7 @@ function buildUrbanFloodLayout(state: SceneState, result: UrbanFlood2DResult) {
     const i = index % nx;
     const j = Math.floor(index / nx);
     const bedY = -3.2 + ((result.bed_elevation_m[index] ?? 0) - bedMin) * groundVerticalScale;
-    dummy.position.set(xStart + (i + 0.5) * tileWorldX, bedY - 0.3, zStart + (j + 0.5) * tileWorldZ);
+    dummy.position.set(xStart + (i + 0.5) * tileWorldX, bedY - 0.18, zStart + (j + 0.5) * tileWorldZ);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     ground.setMatrixAt(index, dummy.matrix);
@@ -508,7 +516,7 @@ function buildUrbanFloodLayout(state: SceneState, result: UrbanFlood2DResult) {
   state.urbanFloodGroup.userData = {
     nx, ny, tileWorldX, tileWorldZ, xStart, zStart, groundTop, bedMin,
     groundVerticalScale,
-    waterScale: terrain ? TERRAIN_VERTICAL_SCALE : WATER_VERTICAL_EXAGGERATION,
+    waterScale: terrain ? 2.4 : WATER_VERTICAL_EXAGGERATION,
     wetThreshold: terrain ? 0.02 : 1e-6,
     breached: false,
   };
@@ -548,7 +556,7 @@ function applyUrbanFloodFrame(
         const i = index % metadata.nx;
         const j = Math.floor(index / metadata.nx);
         const bedY = -3.2 + ((source[index] ?? 0) - metadata.bedMin) * metadata.groundVerticalScale;
-        dummy.position.set(metadata.xStart + (i + 0.5) * metadata.tileWorldX, bedY - 0.3, metadata.zStart + (j + 0.5) * metadata.tileWorldZ);
+        dummy.position.set(metadata.xStart + (i + 0.5) * metadata.tileWorldX, bedY - 0.18, metadata.zStart + (j + 0.5) * metadata.tileWorldZ);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         ground.setMatrixAt(index, dummy.matrix);
@@ -829,7 +837,7 @@ export function Globe3DPage() {
     fillLight.position.set(260, 180, -250);
     scene.add(fillLight);
 
-    buildProceduralCity(scene);
+    const baseRiverGroup = buildProceduralCity(scene);
     const trafficGroup = new THREE.Group();
     const basinGroup = new THREE.Group();
     const urbanFloodGroup = new THREE.Group();
@@ -885,6 +893,10 @@ export function Globe3DPage() {
       const layers = layerRef.current;
       trafficGroup.visible = layers.links || layers.vehicles;
       urbanFloodGroup.visible = layers.swe && urbanFloodGroup.visible;
+      // The static base river/dikes step aside while the SWE-2D terrain
+      // is shown — it carries its own river channel, so only one river
+      // is ever visible.
+      baseRiverGroup.visible = !urbanFloodGroup.visible;
       state.trafficCellMeshes.forEach((mesh) => { mesh.visible = layers.links; });
       if (state.vehicleMesh) state.vehicleMesh.visible = layers.vehicles && state.vehicleMesh.visible;
       state.basinCells.forEach((cell) => {
