@@ -32,7 +32,18 @@ export const sameOrigin: RequestHandler = (req, _res, next) => {
     return;
   }
 
-  if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
+  const sameHost = (() => {
+    if (!requestOrigin) return false;
+    const host = req.get("host");
+    if (!host) return false;
+    try {
+      return new URL(requestOrigin).host === host;
+    } catch {
+      return false;
+    }
+  })();
+
+  if (!requestOrigin || (!sameHost && !allowedOrigins.has(requestOrigin))) {
     next(new HttpError(403, "CSRF_ORIGIN", "Request must originate from this application."));
     return;
   }

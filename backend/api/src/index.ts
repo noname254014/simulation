@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { connectDatabase, disconnectDatabase } from "./db.js";
+import { ensureAdminAccount } from "./seedAdmin.js";
 import { createApp } from "./app.js";
 import { attachWebSocket } from "./ws.js";
 import { closeRedis } from "./lib/redis.js";
@@ -20,6 +21,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 await connectDatabase();
+await ensureAdminAccount();
 const server = createServer(createApp());
 attachWebSocket(server);
 
