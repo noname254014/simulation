@@ -105,6 +105,7 @@ interface SceneState {
   urbanFloodGroup: THREE.Group;
   urbanFloodGroundMesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null;
   urbanFloodWaterMesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null;
+  floodSheet: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | null;
   dispose: () => void;
 }
 
@@ -645,6 +646,7 @@ export function Globe3DPage() {
   const [showVehicles, setShowVehicles] = useState(true);
   const [sceneReady, setSceneReady] = useState(false);
   const [showSweWater, setShowSweWater] = useState(true);
+  const [showFloodSheet, setShowFloodSheet] = useState(true);
   const [sweMethod, setSweMethod] = useState<"local_inertial" | "diffusive_wave">("local_inertial");
   const [sweResult, setSweResult] = useState<UrbanFlood2DResult | null>(null);
   const [sweFrameIndex, setSweFrameIndex] = useState(0);
@@ -652,14 +654,18 @@ export function Globe3DPage() {
   const [sweError, setSweError] = useState("");
 
   const sceneRef = useRef<SceneState | null>(null);
-  const layerRef = useRef({ links: true, water: true, cells: true, vehicles: true, swe: true });
+  const layerRef = useRef({ links: true, water: true, cells: true, vehicles: true, swe: true, sheet: true });
   layerRef.current = {
     links: showLinks,
     water: showWater,
     cells: showCells,
     vehicles: showVehicles,
     swe: showSweWater,
+    sheet: showFloodSheet,
   };
+  // Target level for the rising flood sheet, driven by the Flood-lite
+  // max-depth series of the currently scrubbed simulation minute.
+  const floodSheetGoal = useRef({ y: -1000, opacity: 0 });
 
   const result = detail.data?.run.result;
   const trafficSeries = result?.baseline.series ?? [];
@@ -796,6 +802,24 @@ export function Globe3DPage() {
     const urbanFloodGroup = new THREE.Group();
     scene.add(trafficGroup, basinGroup, urbanFloodGroup);
 
+    // Rising flood sheet: a translucent water plane covering the whole
+    // scene whose level is driven by the simulated max depth per minute.
+    const floodSheet = new THREE.Mesh(
+      new THREE.PlaneGeometry(860, 660),
+      new THREE.MeshStandardMaterial({
+        color: "#0ea5e9",
+        transparent: true,
+        opacity: 0,
+        roughness: 0.15,
+        metalness: 0.05,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    floodSheet.rotation.x = -Math.PI / 2;
+    floodSheet.position.set(0, -1000, 30);
+    scene.add(floodSheet);
+
     const state: SceneState = {
       renderer,
       camera,
@@ -809,6 +833,7 @@ export function Globe3DPage() {
       urbanFloodGroup,
       urbanFloodGroundMesh: null,
       urbanFloodWaterMesh: null,
+      floodSheet,
       dispose: () => {
         controls.dispose();
         renderer.dispose();
@@ -839,6 +864,17 @@ export function Globe3DPage() {
       if (floodWater && state.urbanFloodGroup.visible) {
         floodWater.material.opacity =
           0.72 * (0.9 + 0.1 * Math.sin(performance.now() / 1200));
+      }
+      // Ease the flood sheet toward its target level so the rise reads
+      // as gradual inundation rather than a step change per snapshot.
+      const sheet = state.floodSheet;
+      if (sheet) {
+        const goal = floodSheetGoal.current;
+        sheet.visible = layers.sheet && goal.opacity > 0.01;
+        if (sheet.visible) {
+          sheet.position.y += (goal.y - sheet.position.y) * 0.07;
+          sheet.material.opacity += (goal.opacity - sheet.material.opacity) * 0.07;
+        }
       }
       controls.update();
       renderer.render(scene, camera);
@@ -905,6 +941,21 @@ export function Globe3DPage() {
       cell.water.material.opacity = 0.35 + 0.45 * clamp(depth / 0.2);
     });
   }, [basin.data, currentFloodPoint, showWater, sceneReady]);
+
+  // Map the simulated max depth of the current minute onto the flood
+  // sheet target. Depth is physical (metres from the solver); the world
+  // height uses a display exaggeration so even centimetre floods read.
+  useEffect(() => {
+    const depth = result ? (currentFloodPoint?.max_depth_m ?? 0) : 0;
+    if (!result || depth <= 1e-4) {
+      floodSheetGoal.current = { y: -1000, opacity: 0 };
+      return;
+    }
+    floodSheetGoal.current = {
+      y: -3.6 + Math.min(depth, 1.5) * 70,
+      opacity: clamp(depth / 0.12) * 0.5,
+    };
+  }, [result, currentFloodPoint, sceneReady]);
 
   useEffect(() => {
     const state = sceneRef.current;
@@ -1207,6 +1258,7 @@ export function Globe3DPage() {
               ["water", "Nước theo ô", showWater, setShowWater],
               ["cells", "Ô lưu vực", showCells, setShowCells],
               ["vehicles", "Xe đại diện", showVehicles, setShowVehicles],
+              ["sheet", "Mặt nước dâng theo phút", showFloodSheet, setShowFloodSheet],
             ] as const
           ).map(([key, label, checked, setter]) => (
             <label key={key} className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
