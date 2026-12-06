@@ -1,0 +1,121 @@
+{
+  "inventory_id": "P0-DAT-01",
+  "status": "P0-DAT-01 inventory-recording acceptance is complete; source selection remains U and no P0 gate is closed.",
+  "network_access_used": false,
+  "data_policy": "Synthetic local data only. No real dataset was downloaded or included.",
+  "records": [
+    {
+      "id": "OSM",
+      "scope": "Road network features for DAT-NET-* and DAT-GEO-*.",
+      "source_candidate": "U / VERIFY-BEFORE-USE — OpenStreetMap is named by PLAN P0-DAT-01 and P1-ING-02; extract/provider and exact product are not selected.",
+      "exact_url": "U / VERIFY-BEFORE-USE — evidence needed: primary source/product page and exact retrieval endpoint or file URL.",
+      "license": "U / VERIFY-BEFORE-USE — 01_SYSTEM_ARCHITECTURE.md §11.2 describes ODbL attribution and derivative-database conditions; verify the applicable source terms, attribution text, and derived-database obligations against the primary license before use or publication.",
+      "refresh_frequency": "U / VERIFY-BEFORE-USE — evidence needed: provider update schedule and the selected extract's timestamp/version.",
+      "spatial_resolution": "U / VERIFY-BEFORE-USE — evidence needed: feature coverage, scale/completeness limits, and documented extraction bounds; do not treat road features as a raster resolution.",
+      "temporal_resolution": "U / VERIFY-BEFORE-USE — evidence needed: source snapshot timestamp and change-history semantics.",
+      "coverage": "U / VERIFY-BEFORE-USE — evidence needed: selected Hanoi study-area boundary and proof that the source covers it.",
+      "constraints": "U / VERIFY-BEFORE-USE — source-specific feature completeness, coverage, license acceptance, and resolution are unknown. No real OSM data is included; CRS requirements in PLAN P1-ING-02 do not verify these properties.",
+      "evidence_needed": [
+        "Primary source/product page and exact URL",
+        "License text and attribution/derivative-database review",
+        "Snapshot timestamp, coverage boundary, and feature completeness notes",
+        "Documented refresh policy and CRS/coordinate metadata"
+      ],
+      "status": "U / VERIFY-BEFORE-USE"
+    },
+    {
+      "id": "WEATHER",
+      "scope": "Meteorological forcing and weather observations used by MOD-WX; design-rainfall parameters are tracked separately.",
+      "source_candidate": "U / VERIFY-BEFORE-USE — no weather product/provider selected. 01_SYSTEM_ARCHITECTURE.md §11.2 mentions Open-Meteo as a candidate, but does not select a product or exact endpoint for this inventory.",
+      "exact_url": "U / VERIFY-BEFORE-USE — evidence needed: exact primary product page and endpoint/file URL for the selected variable and period.",
+      "license": "U / VERIFY-BEFORE-USE — 01_SYSTEM_ARCHITECTURE.md §11.2 records terms for a free Open-Meteo plan; verify current terms, intended product, attribution, and permitted storage/use against primary documentation before selection.",
+      "refresh_frequency": "U / VERIFY-BEFORE-USE — evidence needed: product-specific update cadence and historical availability.",
+      "spatial_resolution": "U / VERIFY-BEFORE-USE — evidence needed: product-specific grid/station footprint and documented resolution.",
+      "temporal_resolution": "U / VERIFY-BEFORE-USE — evidence needed: product-specific sampling interval, timezone, and timestamp semantics.",
+      "coverage": "U / VERIFY-BEFORE-USE — evidence needed: geographic coverage for the eventual study area and selected variables.",
+      "constraints": "U / VERIFY-BEFORE-USE — candidate product suitability is unknown. No forecast or nowcast source is selected; PLAN P3-WX-01 and NB-14 exclude building a separate forecast/nowcast feature.",
+      "evidence_needed": [
+        "Primary product documentation and exact URL",
+        "Current license/terms and attribution requirements",
+        "Variable, temporal, and spatial metadata",
+        "Coverage, historical period, and update-policy evidence"
+      ],
+      "status": "U / VERIFY-BEFORE-USE"
+    },
+    {
+      "id": "DEM",
+      "scope": "Elevation terrain input DAT-GEO-01 and hydrology grid derivation.",
+      "source_candidate": "U / VERIFY-BEFORE-USE — no DEM product/provider selected. 02_MATH_AND_PHYSICS.md §7.1 refers to SRTM only as grid-size context; that reference is not a selected source or verified resolution.",
+      "exact_url": "U / VERIFY-BEFORE-USE — evidence needed: primary dataset/product page and exact download/catalog URL.",
+      "license": "U / VERIFY-BEFORE-USE — evidence needed: applicable license, attribution, redistribution, and derivative-product terms.",
+      "refresh_frequency": "U / VERIFY-BEFORE-USE — evidence needed: product version history/update policy; do not assume a refresh cycle.",
+      "spatial_resolution": "U / VERIFY-BEFORE-USE — evidence needed: product metadata for cell size, vertical units/datum, and accuracy.",
+      "temporal_resolution": "U / VERIFY-BEFORE-USE — evidence needed: acquisition/epoch metadata and whether temporal updates exist.",
+      "coverage": "U / VERIFY-BEFORE-USE — evidence needed: selected study-area coverage and void/no-data report.",
+      "constraints": "U / VERIFY-BEFORE-USE — DEM accuracy, suitability, and street/flood-scale adequacy have not been established; no specific resolution is approved.",
+      "evidence_needed": [
+        "Primary product page, exact URL, and product/version identifier",
+        "License and attribution/redistribution terms",
+        "Cell size, vertical datum/units, accuracy, acquisition date, and coverage",
+        "No-data/void handling and fitness-for-purpose review"
+      ],
+      "status": "U / VERIFY-BEFORE-USE"
+    },
+    {
+      "id": "POPULATION",
+      "scope": "Aggregate population/activity inputs for MOD-POP and synthetic travel demand; never personal-level population data.",
+      "source_candidate": "U / VERIFY-BEFORE-USE — no external population source selected. Project requirements call for synthetic aggregate demand/population and prohibit real personal data; this task includes no population observations.",
+      "exact_url": "U / VERIFY-BEFORE-USE — evidence needed only if a licensed aggregate source is later proposed: primary dataset page and exact URL.",
+      "license": "U / VERIFY-BEFORE-USE — no external dataset selected; evidence needed for any later source's license, privacy conditions, aggregation limits, and reuse rights.",
+      "refresh_frequency": "U / VERIFY-BEFORE-USE — evidence needed for any future selected source's reference period and publication/update schedule.",
+      "spatial_resolution": "U / VERIFY-BEFORE-USE — evidence needed for any future selected source's geographic unit and aggregation method.",
+      "temporal_resolution": "U / VERIFY-BEFORE-USE — evidence needed for any future selected source's reference date/period and temporal semantics.",
+      "coverage": "U / VERIFY-BEFORE-USE — evidence needed for the eventual study-area boundary and population coverage.",
+      "constraints": "U / VERIFY-BEFORE-USE — no external source or geographic/temporal suitability established. Use synthetic aggregate data only in local tests; do not infer real population counts, attach personal records, or present synthetic values as measured data.",
+      "evidence_needed": [
+        "For synthetic fixtures: deterministic generation method and explicit synthetic label",
+        "For any later external source: primary URL, license, privacy/aggregation conditions",
+        "Geographic units, reference period, coverage, and methodology"
+      ],
+      "status": "U / VERIFY-BEFORE-USE"
+    },
+    {
+      "id": "DESIGN_RAINFALL",
+      "scope": "IDF parameters and derived design hyetograph for MOD-WX.",
+      "source_candidate": "U / VERIFY-BEFORE-USE — no Hanoi IDF source or station record selected. 02_MATH_AND_PHYSICS.md §7.2 explicitly leaves Hanoi IDF parameters as placeholders pending a source.",
+      "exact_url": "U / VERIFY-BEFORE-USE — evidence needed: primary publication/agency record and exact URL for the selected IDF source.",
+      "license": "U / VERIFY-BEFORE-USE — evidence needed: reuse, publication, and attribution terms for the selected IDF document/data.",
+      "refresh_frequency": "U / VERIFY-BEFORE-USE — evidence needed: source edition/date and revision policy; do not assume an update cycle.",
+      "spatial_resolution": "U / VERIFY-BEFORE-USE — evidence needed: station/site coverage, spatial representativeness, and any regionalization method.",
+      "temporal_resolution": "U / VERIFY-BEFORE-USE — evidence needed: observed accumulation durations, record period, and sampling/aggregation metadata.",
+      "coverage": "U / VERIFY-BEFORE-USE — evidence needed: validated applicability to the chosen Hanoi study area and source station(s).",
+      "constraints": "U / VERIFY-BEFORE-USE — actual coefficients, return-period interpretation, and validity remain unverified. Do not use the illustrative IDF coefficients or example rainfall depths in 02_MATH_AND_PHYSICS.md as Hanoi data.",
+      "evidence_needed": [
+        "Primary source with exact URL, publication/version/date, and license",
+        "Station locations, record period, durations, units, and quality-control method",
+        "Documented derivation/fit and applicability to the selected study area",
+        "Independent review before any coefficients enter DAT-WX-*"
+      ],
+      "status": "U / VERIFY-BEFORE-USE"
+    },
+    {
+      "id": "OBSERVATIONS",
+      "scope": "Observed rainfall, traffic counts, flood/water-level history, and other licensed observations used for ingestion or later validation.",
+      "source_candidate": "U / VERIFY-BEFORE-USE — no observation provider/files selected. PLAN P6-ING-01 specifies file-based licensed observations and says not to assume a public API; 01_SYSTEM_ARCHITECTURE.md §11.2 also records unresolved Hanoi-source availability.",
+      "exact_url": "U / VERIFY-BEFORE-USE — evidence needed: exact source file/catalog page or official endpoint, if one is later verified; no API is assumed.",
+      "license": "U / VERIFY-BEFORE-USE — evidence needed per observation source: permission for access, retention, processing, derived products, and publication.",
+      "refresh_frequency": "U / VERIFY-BEFORE-USE — evidence needed per observation stream: sampling interval, reporting delay, and source update schedule.",
+      "spatial_resolution": "U / VERIFY-BEFORE-USE — evidence needed per observation type: station/site location precision, segment/area mapping, and coverage.",
+      "temporal_resolution": "U / VERIFY-BEFORE-USE — evidence needed per observation type: sample interval, timezone, timestamp quality, and record period.",
+      "coverage": "U / VERIFY-BEFORE-USE — evidence needed: source-specific geography, time range, missingness, and representativeness.",
+      "constraints": "U / VERIFY-BEFORE-USE — provider availability, public API status, data quality, and representativeness are not verified. Do not assume public APIs exist for Hanoi traffic, rainfall, flood, or metro observations. Synthetic fixtures may test schemas only and must not be used as calibration/validation evidence.",
+      "evidence_needed": [
+        "Source owner/provider confirmation and exact source reference",
+        "License/permission and privacy review",
+        "Data dictionary, units, location/time metadata, coverage, and missingness report",
+        "Provenance and quality-control method; separation of calibration and holdout sets if used later"
+      ],
+      "status": "U / VERIFY-BEFORE-USE"
+    }
+  ]
+}

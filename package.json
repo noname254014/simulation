@@ -1,0 +1,17 @@
+{
+  "name": "hanoi-city-os",
+  "private": true,
+  "workspaces": [
+    "frontend/web",
+    "backend/api"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspace @hcos/api && npm run build --workspace @hcos/web",
+    "typecheck": "npm run typecheck --workspace @hcos/api && npm run typecheck --workspace @hcos/web",
+    "db:seed-admin": "npm run seed-admin --workspace @hcos/api"
+  }
+}

@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+node_modules/
+**/node_modules/
+**/dist/
+.env
+.env.*
+!.env.example
+/simulation-core/data/hanoi-terraprinter.com.obj
+/simulation-core/data/hanoi-terraprinter.com.stl
+
+# Local AI-agent tooling and AI-coordination docs (kept on disk, not tracked)
+.agents/
+.omnigent/
+AGENTS.md
+QWEN.md
+.github/copilot-instructions.md
+docs/project-guide/AGENTS.md
+docs/project-guide/AI_TASK_BOARD.md
+docs/project-guide/22_PROMPTS_PHOI_HOP_AI.md
+docs/project-guide/KE_HOACH_PHOI_HOP_AI_THEO_NHIP.md
+docs/project-guide/backup_registries.md
+docs/project-guide/backup_tools.md
