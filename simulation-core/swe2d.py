@@ -87,6 +87,16 @@ def _directional_fluxes(hp, qn, qt, zp, h_dry):
     return f_h, f_n, f_t, corr_l, corr_r
 
 
+def clip_round_off_negatives(h: np.ndarray, area: float) -> tuple[np.ndarray, float]:
+    """Remove round-off-sized negative depths and report the water that this *creates*.
+
+    Returns ``(h_clipped, created_m3)`` with ``created_m3 >= 0``: the clip raises the stored volume by
+    ``-sum(min(h, 0)) * area``, so the volume ledger must add it to the expected final volume.
+    Callers must reject negatives that are not round-off *before* calling this (no silent repair).
+    """
+    return np.maximum(h, 0.0), -float(np.minimum(h, 0.0).sum()) * area
+
+
 def apply_manning_friction(h: np.ndarray, qx: np.ndarray, qy: np.ndarray, dt: float, n_manning: np.ndarray | float, h_dry: float = H_DRY):
     """Semi-implicit Manning friction: q <- q / (1 + dt g n^2 |u| / h^(4/3)); zero below h_dry."""
     wet = h > h_dry
@@ -216,8 +226,8 @@ def simulate(
         negative = float(np.minimum(h, 0.0).sum())
         if negative < -1e-9 * max(1.0, float(h.sum())):
             raise SWE2DError("negative depth beyond round-off; reduce cfl")
-        ledger["clipped_m3"] += negative * area
-        h = np.maximum(h, 0.0)
+        h, created_m3 = clip_round_off_negatives(h, area)
+        ledger["clipped_m3"] += created_m3  # >= 0: round-off water created by the clip, kept in the ledger
         qx, qy = apply_manning_friction(h, qx, qy, dt, n_arr, h_dry)
         t += dt
         steps += 1

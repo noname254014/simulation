@@ -109,8 +109,17 @@ def logit_mode_shares(
     for callers that compute them.
     """
     # costs already generalized (minutes-equivalent); fare/vot folded by caller.
-    exps = {m: math.exp(-theta * c) for m, c in costs.items()}
-    z = sum(exps.values())
+    if not costs:
+        raise ValueError("costs must be non-empty.")
+    if not math.isfinite(theta) or theta < 0.0:
+        raise ValueError("theta must be a finite, non-negative number.")
+    if any(not math.isfinite(c) for c in costs.values()):
+        raise ValueError("costs must be finite.")
+    # Shift by the cheapest cost: P_m is invariant to a common shift but exp(-theta*C) would
+    # otherwise underflow to 0 (ZeroDivisionError) or overflow for large theta*C.
+    c_min = min(costs.values())
+    exps = {m: math.exp(-theta * (c - c_min)) for m, c in costs.items()}
+    z = math.fsum(exps.values())
     shares = {m: e / z for m, e in exps.items()}
     return {"shares": shares, "theta": theta}
 
@@ -181,12 +190,18 @@ def line_cascade(
                 continue
             add = phi * stranded * residual[i] / total_res
             new_loads[i] += add
-        # any residual overflow beyond capacity goes to road
-        overflow = sum(max(0.0, new_loads[i] - capacities[i]) for i in range(len(capacities)) if i != disrupted)
+        # §6.6: the part above capacity, max{0, load' - cap}, is sent to the road and removed
+        # from the line, so that sum(new_loads) + to_road = sum(loads) (passengers conserved).
+        for i in range(len(capacities)):
+            if i != disrupted and new_loads[i] > capacities[i]:
+                overflow += new_loads[i] - capacities[i]
+                new_loads[i] = capacities[i]
+    else:
+        overflow = phi * stranded  # no residual capacity anywhere: the reassigned share also goes to road
     return {
         "stranded_pax_per_hour": stranded,
         "to_road_pax_per_hour": to_road + overflow,
-        "redistributed_pax_per_hour": phi * stranded,
+        "redistributed_pax_per_hour": phi * stranded - overflow,
         "overflow_pax_per_hour": overflow,
         "new_loads": new_loads,
         "note": "phi is a behavioural assumption (U, default 0.6).",

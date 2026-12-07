@@ -137,10 +137,46 @@ def _drainage_pipes(raw: Any, count: int) -> list[dict[str, Any]]:
     return pipes
 
 
-def _face_flow_local_inertial(
-    h: list[float], bed: list[float], q_old: list[float], nx: int, ny: int,
-    dx: float, dy: float, dt: float, manning: list[float], wet_depth: float,
+def _face_depths(
+    h: list[float], bed: list[float], nx: int, ny: int,
 ) -> tuple[list[float], list[float]]:
+    """Flow depth ``h_flow = max(eta) - max(z)`` on every x-face and y-face (DOC-02 §7.5)."""
+    eta = [bed[i] + h[i] for i in range(nx * ny)]
+    hx: list[float] = []
+    for j in range(ny):
+        row = j * nx
+        for i in range(nx - 1):
+            a, b = row + i, row + i + 1
+            hx.append(max(0.0, max(eta[a], eta[b]) - max(bed[a], bed[b])))
+    hy: list[float] = []
+    for j in range(ny - 1):
+        row_a, row_b = j * nx, (j + 1) * nx
+        for i in range(nx):
+            a, b = row_a + i, row_b + i
+            hy.append(max(0.0, max(eta[a], eta[b]) - max(bed[a], bed[b])))
+    return hx, hy
+
+
+def _face_velocity(q: list[float], h_face: list[float], wet_depth: float) -> list[float]:
+    """DAT-HYD-06: ``v_ij = q_ij / h_flow`` on wet faces, zero elsewhere."""
+    return [(qq / hh if hh >= wet_depth else 0.0) for qq, hh in zip(q, h_face)]
+
+
+def _max_face_froude(v: list[float], h_face: list[float], wet_depth: float) -> float:
+    """Largest face Froude number ``|v| / sqrt(g h_flow)`` over wet faces."""
+    best = 0.0
+    for vv, hh in zip(v, h_face):
+        if hh >= wet_depth:
+            best = max(best, abs(vv) / math.sqrt(G * hh))
+    return best
+
+
+def _face_flow_local_inertial(
+    h: list[float], bed: list[float], qx_old: list[float], qy_old: list[float],
+    nx: int, ny: int, dx: float, dy: float, dt: float, manning: list[float],
+    wet_depth: float,
+) -> tuple[list[float], list[float]]:
+    """Bates-Horritt-Fewtrell update; x-faces and y-faces keep their *own* discharge memory."""
     eta = [bed[i] + h[i] for i in range(nx * ny)]
     qx = [0.0] * (ny * max(0, nx - 1))
     qy = [0.0] * (max(0, ny - 1) * nx)
@@ -150,7 +186,7 @@ def _face_flow_local_inertial(
         for i in range(nx - 1):
             a, b = row + i, row + i + 1
             h_flow = max(0.0, max(eta[a], eta[b]) - max(bed[a], bed[b]))
-            q = q_old[kx]
+            q = qx_old[kx]
             if h_flow >= wet_depth:
                 n_face = 0.5 * (manning[a] + manning[b])
                 gradient = (eta[b] - eta[a]) / dx
@@ -166,7 +202,7 @@ def _face_flow_local_inertial(
         for i in range(nx):
             a, b = row_a + i, row_b + i
             h_flow = max(0.0, max(eta[a], eta[b]) - max(bed[a], bed[b]))
-            q = q_old[ky]
+            q = qy_old[ky]
             if h_flow >= wet_depth:
                 n_face = 0.5 * (manning[a] + manning[b])
                 gradient = (eta[b] - eta[a]) / dy
@@ -195,10 +231,13 @@ def _face_flow_diffusive(
             delta = eta[a] - eta[b]
             h_flow = max(0.0, max(eta[a], eta[b]) - max(bed[a], bed[b]))
             if h_flow >= wet_depth and abs(delta) > 1e-14:
+                # q = D * (eta_a - eta_b)/dx with D = h^(5/3) / (n sqrt(S)), S = max(|grad eta|, S_min).
+                # For |grad eta| >= S_min this is h^(5/3)/n * sqrt(|grad eta|) * sgn (DOC-02 §7.5);
+                # below S_min the flux stays linear in delta, so it vanishes with a flat surface.
                 slope = max(min_slope, abs(delta) / dx)
                 n_face = 0.5 * (manning[a] + manning[b])
-                qx[k] = (h_flow ** (5.0 / 3.0)) / n_face * math.sqrt(slope) * (1.0 if delta > 0 else -1.0)
                 diffusivity = (h_flow ** (5.0 / 3.0)) / (n_face * math.sqrt(slope))
+                qx[k] = diffusivity * delta / dx
                 dmax = max(dmax, diffusivity)
             k += 1
     k = 0
@@ -211,8 +250,8 @@ def _face_flow_diffusive(
             if h_flow >= wet_depth and abs(delta) > 1e-14:
                 slope = max(min_slope, abs(delta) / dy)
                 n_face = 0.5 * (manning[a] + manning[b])
-                qy[k] = (h_flow ** (5.0 / 3.0)) / n_face * math.sqrt(slope) * (1.0 if delta > 0 else -1.0)
                 diffusivity = (h_flow ** (5.0 / 3.0)) / (n_face * math.sqrt(slope))
+                qy[k] = diffusivity * delta / dy
                 dmax = max(dmax, diffusivity)
             k += 1
     return qx, qy, dmax
@@ -364,6 +403,9 @@ def simulate_urban_flood_2d(
     cumulative_rain = [0.0] * count
     qx = [0.0] * (ny * (nx - 1))
     qy = [0.0] * ((ny - 1) * nx)
+    vx_face = [0.0] * len(qx)  # DAT-HYD-06 face velocities q/h_flow (m/s)
+    vy_face = [0.0] * len(qy)
+    froude_last_step = 0.0
     pump_by_cell: dict[int, list[int]] = {}
     for index, station in enumerate(pumps):
         pump_by_cell.setdefault(station["cell_index"], []).append(index)
@@ -397,8 +439,8 @@ def simulate_urban_flood_2d(
             "cumulative_drainage_m3": cumulative_drainage,
             "cumulative_pumped_m3": cumulative_pumped,
             "depths_m": [round(v, 8) for v in depth],
-            "velocity_x_mps": _cell_velocity_x(qx, nx, ny, depth),
-            "velocity_y_mps": _cell_velocity_y(qy, nx, ny, depth),
+            "velocity_x_mps": _cell_velocity_x(vx_face, nx, ny),
+            "velocity_y_mps": _cell_velocity_y(vy_face, nx, ny),
         }
 
     snapshots.append(snapshot())
@@ -408,12 +450,15 @@ def simulate_urban_flood_2d(
         depth = depths_now()
         max_depth = max(depth)
         active_rain = rain
+        time_to_rain_boundary = t_end - elapsed
         if rain_series is not None:
-            rain_rate = rain_series[min(int(elapsed // 60.0), len(rain_series) - 1)]
+            # The step is cut exactly on each minute boundary; the 1e-9 s guard stops
+            # round-off (e.g. elapsed = 59.99999999999999) from picking the previous
+            # minute's rate or from producing a ~1e-14 s step.
+            minute = int((elapsed + 1.0e-9) // 60.0)
+            rain_rate = rain_series[min(minute, len(rain_series) - 1)]
             active_rain = [rain_rate] * count
-        time_to_rain_boundary = (
-            60.0 - (elapsed % 60.0) if rain_series is not None else t_end - elapsed
-        )
+            time_to_rain_boundary = (minute + 1) * 60.0 - elapsed
         remaining = min(t_end - elapsed, time_to_rain_boundary)
         dt_trial = remaining
         if method == "local_inertial":
@@ -502,22 +547,22 @@ def simulate_urban_flood_2d(
         depth = depths_now()
         if method == "local_inertial":
             qx, qy = _face_flow_local_inertial(
-                depth, bed, qx, nx, ny, dx, dy, dt, roughness, wet
+                depth, bed, qx, qy, nx, ny, dx, dy, dt, roughness, wet
             )
         else:
             qx, qy, _ = _face_flow_diffusive(
                 depth, bed, nx, ny, dx, dy, roughness, wet, slope_floor
             )
         volumes, qx, qy = _limit_and_apply_fluxes(volumes, qx, qy, nx, ny, dx, dy, dt)
-        depth_after_flow = depths_now()
-        velocity_x = _cell_velocity_x(qx, nx, ny, depth_after_flow)
-        velocity_y = _cell_velocity_y(qy, nx, ny, depth_after_flow)
-        for cell_index, cell_depth in enumerate(depth_after_flow):
-            if cell_depth > wet:
-                velocity = math.hypot(velocity_x[cell_index], velocity_y[cell_index])
-                max_froude_observed = max(
-                    max_froude_observed, velocity / math.sqrt(G * cell_depth)
-                )
+        # Face velocities and Froude numbers use the same h_flow that produced the fluxes.
+        hx_face, hy_face = _face_depths(depth, bed, nx, ny)
+        vx_face = _face_velocity(qx, hx_face, wet)
+        vy_face = _face_velocity(qy, hy_face, wet)
+        froude_last_step = max(
+            _max_face_froude(vx_face, hx_face, wet),
+            _max_face_froude(vy_face, hy_face, wet),
+        )
+        max_froude_observed = max(max_froude_observed, froude_last_step)
 
         elapsed += dt
         if t_end - elapsed <= 1e-10:
@@ -537,15 +582,10 @@ def simulate_urban_flood_2d(
     if abs(mass_error) > max(MASS_BALANCE_ATOL_M3, 1e-10 * max(expected_volume, 1.0)):
         raise RuntimeError(f"Water-volume balance failed ({mass_error:.6g} m3).")
 
-    speed_x = _cell_velocity_x(qx, nx, ny, final_depths)
-    speed_y = _cell_velocity_y(qy, nx, ny, final_depths)
+    speed_x = _cell_velocity_x(vx_face, nx, ny)
+    speed_y = _cell_velocity_y(vy_face, nx, ny)
     speed = [math.hypot(speed_x[i], speed_y[i]) for i in range(count)]
-    froude = [
-        speed[i] / math.sqrt(G * final_depths[i])
-        if final_depths[i] > wet else 0.0
-        for i in range(count)
-    ]
-    max_froude = max(froude, default=0.0)
+    max_froude = froude_last_step
     max_froude_observed = max(max_froude_observed, max_froude)
     subcritical_valid = max_froude_observed < 1.0
     return {
@@ -628,29 +668,29 @@ def simulate_urban_flood_2d(
     }
 
 
-def _cell_velocity_x(qx: list[float], nx: int, ny: int, depth: list[float]) -> list[float]:
+def _cell_velocity_x(vx_face: list[float], nx: int, ny: int) -> list[float]:
+    """Cell x-velocity = mean of the adjacent x-face velocities ``q/h_flow`` (DAT-HYD-06)."""
     result = [0.0] * (nx * ny)
     for j in range(ny):
         for i in range(nx):
             values: list[float] = []
             if i > 0:
-                values.append(qx[j * (nx - 1) + i - 1])
+                values.append(vx_face[j * (nx - 1) + i - 1])
             if i < nx - 1:
-                values.append(qx[j * (nx - 1) + i])
-            q = math.fsum(values) / len(values) if values else 0.0
-            result[j * nx + i] = q / max(depth[j * nx + i], DEFAULT_WET_DEPTH_M)
+                values.append(vx_face[j * (nx - 1) + i])
+            result[j * nx + i] = math.fsum(values) / len(values) if values else 0.0
     return result
 
 
-def _cell_velocity_y(qy: list[float], nx: int, ny: int, depth: list[float]) -> list[float]:
+def _cell_velocity_y(vy_face: list[float], nx: int, ny: int) -> list[float]:
+    """Cell y-velocity = mean of the adjacent y-face velocities ``q/h_flow`` (DAT-HYD-06)."""
     result = [0.0] * (nx * ny)
     for j in range(ny):
         for i in range(nx):
             values: list[float] = []
             if j > 0:
-                values.append(qy[(j - 1) * nx + i])
+                values.append(vy_face[(j - 1) * nx + i])
             if j < ny - 1:
-                values.append(qy[j * nx + i])
-            q = math.fsum(values) / len(values) if values else 0.0
-            result[j * nx + i] = q / max(depth[j * nx + i], DEFAULT_WET_DEPTH_M)
+                values.append(vy_face[j * nx + i])
+            result[j * nx + i] = math.fsum(values) / len(values) if values else 0.0
     return result
