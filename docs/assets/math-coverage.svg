@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d" id="math-coverage-root">
+      <title id="t">Độ phủ lõi toán-lý</title>
+      <desc id="d">Biểu đồ cột 8 nhóm: §2-3 đa nhịp &amp; giao thông 82%, §4-5 trò chơi &amp; tín hiệu 72%, §6 metro 75%, §7 thủy văn &amp; ngập 85%, §8-9 tác động &amp; lưới điện 62%, §10-11 môi trường &amp; tối ưu 65%, §12-13 kiểm chứng &amp; bất biến 65%, §14-15 AI &amp; mạng 55%.</desc>
+      <defs>
+      <style>#math-coverage-root { font-family: system-ui, 'Segoe UI', sans-serif; color: #1c1c1e; }
+      #math-coverage-root .sub { color: #5b6470; font-size: 0.82rem; margin-bottom: 1.25rem; }</style>
+        <pattern id="math-coverage-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="0.9" fill="#1c1c1e" fill-opacity="0.10"/>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="#ffffff"/>
+      <rect width="100%" height="100%" fill="url(#math-coverage-dots)" opacity="0.5"/>
+
+      <text transform="rotate(-90 24 230)" x="24" y="230" fill="#6b7280" font-size="7" font-family="ui-monospace, monospace" letter-spacing="0.14em" text-anchor="middle">ĐỘ PHỦ (%)</text>
+
+      <!-- gridlines: 0..100 step 20, plot y 420(bottom) -> 40(top) => 3.8px per unit -->
+      <g stroke="#1c1c1e" stroke-width="0.8" stroke-opacity="0.08">
+        <line x1="80" y1="356" x2="960" y2="356"/>
+        <line x1="80" y1="292" x2="960" y2="292"/>
+        <line x1="80" y1="228" x2="960" y2="228"/>
+        <line x1="80" y1="164" x2="960" y2="164"/>
+        <line x1="80" y1="100" x2="960" y2="100"/>
+      </g>
+      <line x1="80" y1="40" x2="960" y2="40" stroke="#1c1c1e" stroke-width="0.8" stroke-opacity="0.06"/>
+      <line x1="80" y1="40" x2="80" y2="420" stroke="#1c1c1e" stroke-width="1" stroke-opacity="0.25"/>
+      <line x1="80" y1="420" x2="960" y2="420" stroke="#1c1c1e" stroke-width="1" stroke-opacity="0.25"/>
+
+      <!-- y labels: value v -> y = 420 - v*3.8 -->
+      <g fill="#6b7280" font-size="8" font-family="ui-monospace, monospace" text-anchor="end">
+        <text x="72" y="424">0</text><text x="72" y="360">20</text><text x="72" y="296">40</text>
+        <text x="72" y="232">60</text><text x="72" y="168">80</text><text x="72" y="104">100</text>
+      </g>
+
+      <!-- bars: pitch ~110 starting x=96, bar w=64. value*3.8 height -->
+      <!-- §7 focal 85% -->
+      <g>
+        <rect x="96" y="420-82*3.8" width="64" height="82*3.8" fill="#1f4e79" stroke="#1f4e79" stroke-width="1" fill-opacity="0.12"/>
+        <text x="128" y="420-82*3.8-8" fill="#1f4e79" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle">82%</text>
+        <text x="128" y="436" fill="#1c1c1e" font-size="9" font-weight="600" font-family="system-ui, sans-serif" text-anchor="middle">§2–3</text>
+        <text x="128" y="449" fill="#5b6470" font-size="7.5" font-family="system-ui, sans-serif" text-anchor="middle">Đa nhịp · Giao thông</text>
+      </g>
+      <g>
+        <rect x="216" y="420-72*3.8" width="64" height="72*3.8" fill="#5b6470" stroke="#5b6470" stroke-width="1" fill-opacity="0.15"/>
+        <text x="248" y="420-72*3.8-8" fill="#5b6470" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle">72%</text>
+        <text x="248" y="436" fill="#1c1c1e" font-size="9" font-weight="600" font-family="system-ui, sans-serif" text-anchor="middle">§4–5</text>
+        <text x="248" y="449" fill="#5b6470" font-size="7.5" font-family="system-ui, sans-serif" text-anchor="middle">Trò chơi · Tín hiệu</text>
+      </g>
+      <g>
+        <rect x="336" y="420-75*3.8" width="64" height="75*3.8" fill="#5b6470" stroke="#5b6470" stroke-width="1" fill-opacity="0.15"/>
+        <text x="368" y="420-75*3.8-8" fill="#5b6470" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle">75%</text>
+        <text x="368" y="436" fill="#1c1c1e" font-size="9" font-weight="600" font-family="system-ui, sans-serif" text-anchor="middle">§6</text>
+        <text x="368" y="449" fill="#5b6470" font-size="7.5" font-family="system-ui, sans-serif" text-anchor="middle">Metro</text>
+      </g>
+      <g>
+        <rect x="456" y="420-85*3.8" width="64" height="85*3.8" fill="#5b6470" stroke="#5b6470" stroke-width="1" fill-opacity="0.15"/>
+        <text x="488" y="420-85*3.8-8" fill="#5b6470" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle">85%</text>
+        <text x="488" y="436" fill="#1c1c1e" font-size="9" font-weight="600" font-family="system-ui, sans-serif" text-anchor="middle">§7</text>
+        <text x="488" y="449" fill="#5b6470" font-size="7.5" font-family="system-ui, sans-serif" text-anchor="middle">Thủy văn · Ngập</text>
+      </g>
+      <g>
+        <rect x="576" y="420-62*3.8" width="64" height="62*3.8" fill="#5b6470" stroke="#5b6470" stroke-width="1" fill-opacity="0.15"/>
+        <text x="608" y="420-62*3.8-8" fill="#5b6470" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle">62%</text>
+        <text x="608" y="436" fill="#1c1c1e" font-size="9" font-weight="600" font-family="system-ui, sans-serif" text-anchor="middle">§8–9</text>
+        <text x="608" y="449" fill="#5b6470" font-size="7.5" font-family="system-ui, sans-serif" text-anchor="middle">Tác động · Điện</text>
+      </g>
+      <g>
+        <rect x="696" y="420-65*3.8" width="64" height="65*3.8" fill="#5b6470" stroke="#5b6470" stroke-width="1" fill-opacity="0.15"/>
+        <text x="728" y="420-65*3.8-8" fill="#5b6470" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle">65%</text>
+        <text x="728" y="436" fill="#1c1c1e" font-size="9" font-weight="600" font-family="system-ui, sans-serif" text-anchor="middle">§10–11</text>
+        <text x="728" y="449" fill="#5b6470" font-size="7.5" font-family="system-ui, sans-serif" text-anchor="middle">Môi trường · Tối ưu</text>
+      </g>
+      <g>
+        <rect x="816" y="420-65*3.8" width="64" height="65*3.8" fill="#5b6470" stroke="#5b6470" stroke-width="1" fill-opacity="0.15"/>
+        <text x="848" y="420-65*3.8-8" fill="#5b6470" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle">65%</text>
+        <text x="848" y="436" fill="#1c1c1e" font-size="9" font-weight="600" font-family="system-ui, sans-serif" text-anchor="middle">§12–13</text>
+        <text x="848" y="449" fill="#5b6470" font-size="7.5" font-family="system-ui, sans-serif" text-anchor="middle">UQ · Bất biến</text>
+      </g>
+      <g>
+        <rect x="936" y="420-55*3.8" width="64" height="55*3.8" fill="#5b6470" stroke="#5b6470" stroke-width="1" fill-opacity="0.15"/>
+        <text x="968" y="420-55*3.8-8" fill="#5b6470" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle">55%</text>
+        <text x="968" y="436" fill="#1c1c1e" font-size="9" font-weight="600" font-family="system-ui, sans-serif" text-anchor="middle">§14–15</text>
+        <text x="968" y="449" fill="#5b6470" font-size="7.5" font-family="system-ui, sans-serif" text-anchor="middle">AI · Mạng</text>
+      </g>
+
+      <!-- average line annotation -->
+      <line x1="80" y1="420-70*3.8" x2="960" y2="420-70*3.8" stroke="#1f4e79" stroke-width="1" stroke-dasharray="5,4"/>
+      <text x="950" y="420-70*3.8-6" fill="#1f4e79" font-size="8" font-family="ui-monospace, monospace" text-anchor="end">TB ≈ 70%</text>
+    </svg>

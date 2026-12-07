@@ -555,6 +555,10 @@ flowchart TB
 | MySQL `hcos_core` + Mongo `hcos_ts` + Redis Streams | MongoDB duy nhất + Redis optional cho WS | ⚠️ đơn giản hóa có chủ đích |
 | Docker Compose, CI/CD | chạy trực tiếp npm+python | ❌ lộ trình |
 
+**Hình 4.1a — Sơ đồ kiến trúc triển khai thực tế** (vẽ theo skill `diagram-design`, tông học thuật tối giản; bản HTML chỉnh sửa được: `docs/assets/arch-hanoi-city-os.html`):
+
+![Kiến trúc Hanoi City OS](assets/arch-hanoi-city-os.svg)
+
 ## 4.2. Kiến trúc Frontend
 
 ```mermaid
@@ -1085,6 +1089,39 @@ flowchart LR
 
 **Giới hạn.** Đây là SWE 2-D độ sâu trung bình, không phải Navier–Stokes 3-D. Sơ đồ hiện tại bậc một; chưa MUSCL/TVD bậc hai, AMR, lưới không cấu trúc, biên thủy triều/mực nước nhập, mạng cống động lực học, DEM Hà Nội hay validation thực địa. `swe2d` chỉ được gọi qua Analysis API; nó chưa thay thế Flood-lite trong `run_scenario()` và chưa được ghép với CTM.
 
+## 6.12. Kiểm kê độ phủ lõi toán-lý so với `02_MATH_AND_PHYSICS.md`
+
+Đối chiếu toàn bộ `simulation-core/` (33 module `.py`, `analysis.py` với whitelist ~35 handler) với đặc tả toán–lý §2–§18 trong `../_hanoi-city-os-archive/docs/project-guide/02_MATH_AND_PHYSICS.md`. Tiêu chí "đã triển khai" = có module chạy được (kể cả dạng simplified/lite/surrogate); "một phần" = hàm có nhưng chưa nối vào API/UI hoặc chỉ baseline.
+
+**Kết quả tổng hợp: lõi mô phỏng toán–lý đạt khoảng 70%** đặc tả §2–§15 — nhóm thủy văn/ngập cao nhất (~85%, gồm SCS-CN, Flood-lite, `urban_flood2d`, `swe2d`, `rainfall.py`), nhóm AI Cortex & mạng thấp nhất (~55%, chủ yếu baseline thay vì RL thật).
+
+**Hình 6.12a — Độ phủ theo nhóm mục của đặc tả** (skill `diagram-design`; bản HTML chỉnh sửa được: `docs/assets/math-coverage.html`):
+
+![Độ phủ lõi toán-lý](assets/math-coverage.svg)
+
+**Bảng 6.12 — Trạng thái theo nhóm mô hình:**
+
+| Nhóm spec | Module triển khai | Trạng thái |
+|---|---|---|
+| §2 Đa nhịp/ghép nối | `multirate.py`, `multirate_coupling.py` | ✅ ~90% — coupling có sẵn trong run chuẩn |
+| §3 Giao thông & nhu cầu | `simulator.py` (CTM), `demand.py`, `assignment.py` | ✅ ~80% — `microscopic.py` (IDM/MOBIL) có nhưng chưa nối vào sim chính/UI |
+| §4 Trò chơi & gán lưu lượng | `equilibrium.py`, `games.py` (Wardrop/Stackelberg) | ✅ ~75% |
+| §5 Tín hiệu | `signals.py` (đã merge: sóng xanh 2 chiều, `cycle_sweep`) | ✅ ~70% — chưa có actuated/adaptive signal |
+| §6 Metro | `metro.py` (đã merge: logit shares, line cascade) | ✅ ~75% — chưa có dispatch MILP |
+| §7 Thủy văn & ngập | `hydrology.py`, `urban_flood2d.py`, `swe2d.py`, `rainfall.py`, `flood2d.py`, `shallowwater*.py` | ✅ ~85% — solver mạnh nhất của dự án |
+| §8 Tác động/cascade | `impact.py`, `cascade.py` (betweenness, k-core, percolation, SIR, viability) | ⚠️ ~65% — `cascade.py` có code nhưng **chưa nằm trong whitelist `analysis.py`** → chưa demo được qua API/UI |
+| §9 Lưới điện | `powergrid.py` (PTDF/LODF), `power_dispatch.py`, `power_balance.py` | ⚠️ ~55% — chưa có OPF đầy đủ, pin Li-ion |
+| §10 Không khí | `airquality.py`, `chemistry.py` | ⚠️ ~60% |
+| §11 Tối ưu/điều khiển | `optimize.py`, `mpc.py`, `nsga2.py`, `pump_lp.py`, `safecontrol.py` | ⚠️ ~65% — chưa có VRP (đã ghi ngoài phạm vi spec) |
+| §12 Kiểm chứng/UQ | `montecarlo.py`, `mms.py`, `conformal.py`, `identifiability.py`, `assimilation.py`, `metrics.py`, `si.py`, `invariants.py`, `invariant_extras.py` | ✅ ~75% |
+| §13 Bất biến | `invariants.py` + `invariant_extras.py` | ⚠️ ~55% — chỉ tập con INV của spec |
+| §14 AI Cortex | `bandit.py`, `shield.py`, `rgcn.py` (lite) | ⚠️ ~40–55% — baseline thay RL/CMDP thật |
+| §15 Mạng & phục hồi | `resilience.py` (Bruneau), `sectorpack.py`, `cascade.py` | ⚠️ ~65% |
+
+**Tính năng có code nhưng chưa thể demo** (module tồn tại, không có trong `VALID_MODULES`/`MODULE_LABELS`): `bandit`, `cascade`, `conformal`, `games`, `microscopic`, `mpc`, `optimize`, `waterquality`, `rainfall`. Muốn demo được chỉ cần thêm handler vào `analysis.py` + label vào `AnalysisPage.tsx` — việc nhỏ, đáng làm ở phiên sau.
+
+**Tính năng chưa có hoàn toàn:** microscopic coupling vào sim chính, actuated/adaptive signal control, metro dispatch MILP, OPF/ED lưới điện đầy đủ + pin, RL thật cho Cortex (CMDP/CPO, world model), `svc-ingest`/streaming dữ liệu thật, DEM/mưa/lưu lượng quan trắc Hà Nội, E2E browser suite và CI.
+
 # CHƯƠNG 7. KIỂM THỬ VÀ ĐÁNH GIÁ (TESTING & EVALUATION)
 
 > **Lưu ý trạng thái:** sau khi báo cáo được lập, toàn bộ test suite đã được **di chuyển ra ngoài dự án** tại `../_hanoi-city-os-archive/backend/python/tests/` (254 tests) và `../_hanoi-city-os-archive/backend/api/test/` (API integration), đồng thời gỡ script `npm test` khỏi `package.json`. Các kết quả kiểm thử trình bày trong chương này là **bằng chứng lịch sử của snapshot trước khi dọn dẹp**; để tái chạy, khôi phục thư mục test từ archive.
@@ -1284,6 +1321,7 @@ Không đưa một con số delay/độ sâu đơn lẻ làm kết quả thực 
 - Ghép SWE-2D → độ sâu link → CTM có ánh xạ không gian và thời gian được hiệu chuẩn.
 - MUSCL/TVD bậc hai, benchmark wet-dry/oblique dam-break, grid convergence/GCI và validation độc lập.
 - Per-tick delta streaming, E2E browser tests, CI, backup và production hardening.
+- Chín module toán đã viết nhưng chưa expose qua Analysis API/UI (`bandit`, `cascade`, `conformal`, `games`, `microscopic`, `mpc`, `optimize`, `waterquality`, `rainfall`) — xem bảng 6.12; việc nối handler là khả thi ngay.
 
 
 ## 8.9. Khả năng ứng dụng thực tiễn
