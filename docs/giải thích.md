@@ -2,7 +2,9 @@
 
 > **Mục tiêu tài liệu:** giúp người mới tiếp cận hiểu được khoảng 90–100% cấu trúc, luồng chạy, trách nhiệm của từng tầng, từng file nguồn và các hàm được khai báo trong codebase snapshot ngày **06/12/2026**. Đây là bản đồ đọc mã và giải thích kiến trúc; nó không thay thế việc đọc implementation của từng hàm khi cần sửa thuật toán hoặc điều tra bug.
 >
-> **Nguồn sự thật:** thư mục code trong repository, `README.md`, `docs/API.md`, `docs/OPERATIONS.md`, `docs/BAO_CAO_DO_AN.md` và chính tài liệu này. Các đặc tả gốc (`docs/project-guide/*`), `HANDOFF.md`, `docs/PROGRESS.md`, `CHANGES_2026-12-06.md`, `docs/archive/*`, `docs/spec/*` và các bản trùng/lưu trữ đã được **di chuyển ra ngoài dự án** tại `../_hanoi-city-os-archive/` (giữ nguyên cấu trúc thư mục) — chỉ dùng làm tài liệu tham khảo lịch sử. Khi tài liệu mô tả khác code, ưu tiên code đang chạy và test hiện hành; khi code không đủ bằng chứng, tài liệu ghi rõ prototype/assumption/unknown.
+> **Nguồn sự thật:** thư mục code trong repository, `README.md`, `docs/API.md`, `docs/OPERATIONS.md`, `docs/BAO_CAO_DO_AN.md` và chính tài liệu này.
+>
+> **Cập nhật 07/12/2026:** tài liệu đã được đồng bộ với tiến độ mới nhất — (a) merge bản sửa lỗi đã audit từ `simulation-core/temp/` vào core: `urban_flood2d.py` (4 bug), `swe2d.py` (B5 volume ledger + `breach_span`), `signals.py` (sóng xanh hai chiều, `cycle_sweep`), `metro.py` (logit shares, line cascade), `waterquality.py`, module mới `rainfall.py` (IDF/IDW/SCS-CN helpers); `_analysis_signals` nhận thêm `reverse_speed_mps`/`forward_priority`/`cycle_sweep_s`. (b) `Globe3DPage.tsx` viết lại scene: bản đồ thống nhất (đô thị–sông/đê–đồng bằng ngập), stage trống tới khi chạy mô phỏng, thành phố trên đồng bằng, sóng sông, chọn cấp độ vỡ đê (`breach_span` 3/5/7), phát snapshot theo thời gian, mặt nước dâng theo `max_depth_m`, dark/light theme. (c) Backend: CSRF chấp nhận same-origin theo Host header, `ensureAdminAccount` tự seed admin mặc định khi boot (username `admin`), login nhận email hoặc username. (d) `BAO_CAO_DO_AN.md` có mục 6.12 kiểm kê độ phủ lõi toán–lý (~70% spec §2–§15) kèm sơ đồ trong `docs/assets/`. Các đặc tả gốc (`docs/project-guide/*`), `HANDOFF.md`, `docs/PROGRESS.md`, `CHANGES_2026-12-06.md`, `docs/archive/*`, `docs/spec/*` và các bản trùng/lưu trữ đã được **di chuyển ra ngoài dự án** tại `../_hanoi-city-os-archive/` (giữ nguyên cấu trúc thư mục) — chỉ dùng làm tài liệu tham khảo lịch sử. Khi tài liệu mô tả khác code, ưu tiên code đang chạy và test hiện hành; khi code không đủ bằng chứng, tài liệu ghi rõ prototype/assumption/unknown.
 
 ## Mục lục nhanh
 
@@ -39,7 +41,7 @@
 | Quản lý kịch bản | Tạo/sửa kịch bản: nhu cầu, thời lượng, seed, đóng đường, mưa, CN, bơm, lựa chọn coupling | `ScenarioEditorPage.tsx`, `scenarioRoutes.ts`, `contracts.py` |
 | Mô phỏng chuẩn | Chạy CTM và Flood-lite, nhận KPI/time series/per-cell snapshots, lưu/replay/compare | `simulator.py`, `hydrology.py`, `simulationRoutes.ts` |
 | Phân tích mở rộng | Chọn module toán–lý riêng và tham số để phân tích | `AnalysisPage.tsx`, `analysisRoutes.ts`, `analysis.py` |
-| Trực quan 3D | Xem road cells, occupancy, basin water hoặc lưới terrain/water từ Analysis SWE | `Globe3DPage.tsx`, Three.js |
+| Trực quan 3D | Một bản đồ thống nhất: đô thị–CTM phía bắc, sông+đê giữa, đồng bằng ngập SWE-2D phía nam; stage trống tới khi chạy; vỡ đê theo cấp độ, sóng sông, playback theo thời gian, flood sheet dâng theo `max_depth_m` | `Globe3DPage.tsx`, Three.js |
 
 ### 1.2. Ba ý cần nhớ ngay
 
@@ -130,7 +132,7 @@ Python là computational source of truth. Nhóm mô-đun:
 - `hydrology.py`: SCS-CN và Flood-lite;
 - `impact.py`: mapping depth → road capacity/speed factor;
 - `analysis.py`: module registry và Analysis handlers;
-- `swe2d.py`, `urban_flood2d.py`, `shallowwater.py`, `shallowwater2d.py`, `flood2d.py`: các solver/benchmark nước khác nhau;
+- `swe2d.py`, `urban_flood2d.py`, `shallowwater.py`, `shallowwater2d.py`, `flood2d.py`, `rainfall.py`: các solver/benchmark nước và helper mưa (IDF/IDW/SCS-CN);
 - các module phân tích thêm: demand, assignment, metro, signals, power, air quality, chemistry, games, optimization, resilience, UQ, AI/safety.
 
 ### 3.4. Persistence
@@ -409,7 +411,7 @@ Trạng thái mỗi cell:
 U=(h,q_x,q_y)^T,\qquad q_x=hu,\quad q_y=hv
 \]
 
-Phương trình bảo toàn 2D dạng shallow-water gồm khối lượng và hai thành phần động lượng; bed source được xử lý qua hydrostatic reconstruction để giữ lake-at-rest trên địa hình không phẳng. Solver `swe2d.py` sử dụng finite-volume trên lưới chữ nhật đều, hydrostatic reconstruction (Audusse) và Rusanov flux; ma sát Manning xử lý bán ẩn; thời gian thích nghi theo CFL, có mưa, thấm, point inflow, wall/open outflow boundary và breach event.
+Phương trình bảo toàn 2D dạng shallow-water gồm khối lượng và hai thành phần động lượng; bed source được xử lý qua hydrostatic reconstruction để giữ lake-at-rest trên địa hình không phẳng. Solver `swe2d.py` sử dụng finite-volume trên lưới chữ nhật đều, hydrostatic reconstruction (Audusse) và Rusanov flux; ma sát Manning xử lý bán ẩn; thời gian thích nghi theo CFL, có mưa, thấm, point inflow, wall/open outflow boundary và breach event. `breach_span` (số ô theo mỗi phía, mặc định 3) điều khiển độ rộng vết vỡ đê — UI cho chọn cấp độ nhỏ/vừa/lớn (3/5/7).
 
 **Đầu ra chính:** `grid {nx, ny, dx_m, dy_m, cell_order}`, `bed_elevation_m`, `final_depths_m`, `snapshots[]` với `t_s/depths_m/velocity_x_mps/velocity_y_mps`, `ledger_m3`, `mass_balance_error`, solver diagnostics và `validity`.
 
@@ -443,7 +445,7 @@ Phương trình bảo toàn 2D dạng shallow-water gồm khối lượng và ha
 | Nhóm | Module name | Python file | Nội dung |
 |---|---|---|---|
 | Core / validation | `invariants`, `invariant_extras` | `invariants.py` | Kiểm tra các điều kiện/invariant có sẵn |
-| Demand & traffic | `demand`, `assignment`, `signals`, `max_pressure`, `stackelberg`, `equilibrium`, `coupled_demand` | `demand.py`, `assignment.py`, `signals.py`, `games.py`, `equilibrium.py`, `metro.py` | OD, gán lưu lượng, tín hiệu, equilibrium và chuyển demand từ metro |
+| Demand & traffic | `demand`, `assignment`, `signals`, `max_pressure`, `stackelberg`, `equilibrium`, `coupled_demand` | `demand.py`, `assignment.py`, `signals.py`, `games.py`, `equilibrium.py`, `metro.py` | OD, gán lưu lượng, tín hiệu (sóng xanh 2 chiều, `cycle_sweep`, residual 2 chiều), equilibrium và chuyển demand từ metro |
 | Hydrology/flood | `flood2d`, `shallowwater`, `shallowwater2d`, `urban_flood2d`, `swe2d`, `flood_assimilation`, `pump_lp`, `multirate_coupled` | `flood2d.py`, `shallowwater.py`, `shallowwater2d.py`, `urban_flood2d.py`, `swe2d.py`, `assimilation.py`, `optimize.py`, `multirate_coupling.py` | Solver/analysis nước và điều khiển bơm/ghép hai nhịp |
 | UQ/optimization | `metrics`, `monte_carlo`, `mms`, `nsga2`, `identifiability` | `metrics.py`, `montecarlo.py`, `mms.py`, `nsga2.py`, `identifiability.py`, `si.py` | Sai số, ensemble, convergence, tối ưu, nhận dạng |
 | Resilience/safety | `resilience`, `sir`, `si`, `viability2d`, `shield`, `safecontrol` | `resilience.py`, `cascade.py`, `shield.py`, `si.py` | Resilience, epidemic, viability, safety logic |
@@ -514,15 +516,15 @@ flowchart LR
 
 ### 8.3. Hiểu `Globe3DPage.tsx`
 
-- `buildProceduralCity()` tạo thành phố minh họa không cần STL.
-- `buildTrafficLayout()` tạo corridor và một mesh cho từng cell CTM; marker dùng occupancy để minh họa mức lấp đầy, không đại diện trajectory từng xe.
+- `buildBaseGround()` chỉ tạo mặt đất trống + lưới — scene mặc định không còn model thành phố/sông/đê thủ công; mọi nội dung chỉ xuất hiện sau khi chạy mô phỏng.
+- `buildTrafficLayout()` tạo corridor CTM phía bắc và một mesh cho từng cell; marker dùng occupancy, không đại diện trajectory từng xe. Group này chỉ hiện sau `runLive()`.
 - `applyTrafficSnapshot()` lấy `cell_states` đúng timestamp để set màu/số marker theo density/speed/occupancy.
-- `buildBasinLayout()` tạo nền/nước từng ô Flood-lite.
-- `buildUrbanFloodLayout()` tạo mesh heightfield terrain và water cell instances từ result `urban_flood2d` hoặc `swe2d`.
-- `applyUrbanFloodFrame()` cập nhật chiều cao/visibility từ `depths_m` snapshot.
-- `runLive()` gọi run mặc định CTM + Flood-lite.
-- `runUrbanFlood2D()` gọi Analysis riêng cho `urban_flood2d` hoặc `swe2d`.
-- `render()` điều khiển camera/renderer và animation loop.
+- `buildBasinLayout()` tạo nền/nước từng ô Flood-lite phía nam; chỉ hiện sau run.
+- `buildUrbanFloodLayout()` tạo **một bản đồ thống nhất**: mặt đất ~920 đơn vị, lưới SWE-2D trải ~400 đơn vị ở giữa, sông+đê solver (ẩn river/dike thủ công khi SWE hiển thị — chỉ 1 con sông), **thành phố procedural ~42 tòa nhà** đặt theo `bed_elevation`, đợt **sóng sông** chạy dọc lòng sông uốn lượn và tăng cường sau breach (`waveBoost`).
+- `applyUrbanFloodFrame()` cập nhật chiều cao/visibility từ `depths_m` snapshot và metadata loại ô (terrain/water/building/river wave).
+- `runLive()` gọi run mặc định CTM + Flood-lite (không còn tự chạy khi mở trang).
+- `runUrbanFlood2D()` gọi Analysis riêng cho `urban_flood2d` hoặc `swe2d`, kèm tham số `breach_span` chọn qua UI "Cấp độ vỡ đê".
+- Playback: snapshot tự phát theo `t_s` (có nút phát/tạm dừng), camera glide bằng animejs, **flood sheet** toàn cảnh dâng/rút theo `max_depth_m` từng phút, opacity "thở" trong render loop.
 
 **Điều không được suy diễn:** cảnh procedural không có tọa độ địa lý thực; nó không phải 3D model Hà Nội. Phần đất có thể dùng synthetic terrain; nếu `bed_elevation_m` phẳng hoặc không có DEM thì không thể hiện địa hình thực. Viewer chỉ diễn họa output solver đã trả về.
 
@@ -644,15 +646,15 @@ Bảng này liệt kê component, declaration có tên và callback quan trọng
 | `Globe3DPage.tsx` | `makeStandardMaterial` | Factory Three.js material |
 | `Globe3DPage.tsx` | `Sparkline` | Mini chart |
 | `Globe3DPage.tsx` | `clearGroup` | Dispose/remove children khỏi Three.js group |
-| `Globe3DPage.tsx` | `buildProceduralCity` | Dựng scene thành phố procedural |
+| `Globe3DPage.tsx` | `buildBaseGround` | Dựng mặt đất trống + lưới (stage mặc định) |
 | `Globe3DPage.tsx` | `buildTrafficLayout` | Dựng corridor, cells và vehicle instances |
 | `Globe3DPage.tsx` | `buildBasinLayout` | Dựng cell nền/nước Flood-lite |
-| `Globe3DPage.tsx` | `buildUrbanFloodLayout` | Dựng terrain/water instanced grid |
+| `Globe3DPage.tsx` | `buildUrbanFloodLayout` | Dựng bản đồ thống nhất: terrain/water + thành phố + sóng sông + đê |
 | `Globe3DPage.tsx` | `applyUrbanFloodFrame` | Áp snapshot depth lên mesh |
 | `Globe3DPage.tsx` | `applyTrafficSnapshot` | Áp trạng thái CTM lên road/vehicle meshes |
 | `Globe3DPage.tsx` | `Globe3DPage` | Main page, scene lifecycle, state và render |
 | `Globe3DPage.tsx` | `runLive` | Chạy simulation mặc định |
-| `Globe3DPage.tsx` | `runUrbanFlood2D` | Gọi `urban_flood2d`/`swe2d` Analysis |
+| `Globe3DPage.tsx` | `runUrbanFlood2D` | Gọi `urban_flood2d`/`swe2d` Analysis (kèm `breach_span`) |
 | `Globe3DPage.tsx` | `setNumber` | Tạo handler update numeric scenario field |
 | `Globe3DPage.tsx` | `render` | Render frame/camera/renderer |
 | `NetworkPage.tsx` | `NetworkPage` | Xem network/basin data |
@@ -673,14 +675,14 @@ Bảng này liệt kê component, declaration có tên và callback quan trọng
 - `index.ts`: import `.env` đã load từ process/launcher, connect DB, tạo app/server, gắn WebSocket, lắng nghe host/port và shutdown.
 - `app.ts::createApp()`: lắp Helmet, cookie parser, JSON body parser, same-origin protection, API router, production static files và error handler.
 - `db.ts::connectDatabase()/disconnectDatabase()`: mở và đóng Mongoose.
-- `seedAdmin.ts`: script tạo admin đầu tiên; không được dùng public register để nâng role.
+- `seedAdmin.ts::ensureAdminAccount()`: tự chạy khi API boot — tạo/nâng cấp admin từ `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_USERNAME`, hoặc fallback admin mặc định (username `admin`) khi không có env; đồng bộ lại password hash nếu env thay đổi.
 
 ### 11.2. Middleware và services
 
 - `middleware/auth.ts`: lấy session từ cookie, xác thực và role guard.
-- `middleware/csrf.ts`: xác thực mutation request có origin hợp lệ.
+- `middleware/csrf.ts`: xác thực mutation request có origin hợp lệ; chấp nhận same-origin theo Host header (fix lỗi 403 trên Render single-domain) ngoài `ALLOWED_ORIGINS`.
 - `middleware/errorHandler.ts`: chuẩn hóa error response.
-- `authService.ts`: `hashToken`, `bodyObject`, `validateCredentials`, `createSession`, `register`, `login`, `authenticateSession`, `revokeSession`, `sessionTokenFromRequest`.
+- `authService.ts`: `hashToken`, `bodyObject`, `validateCredentials`, `createSession`, `register`, `login`, `authenticateSession`, `revokeSession`, `sessionTokenFromRequest`. `login` nhận **email hoặc username** (username chỉ hợp lệ với role admin).
 - `scenarioValidation.ts`: `objectValue`, `numberValue`, `booleanValue`, `idfParameters`, `validateScenarioInput`.
 - `simulatorClient.ts`: `readJson`, type predicates (`isRecord`, `isFiniteNumber`, `isTrafficCellState`, `isTrafficSeriesPoint`, `isTrafficResult`, `isScenarioInput`, `isEngineResult`), `parseEngineResult`, `request`, class `SimulatorClient` (`health`, `validate`, `run`, `analysis`, `get`).
 - `auditService.ts::recordAudit()`: ghi actor/action/entity.
@@ -1478,9 +1480,9 @@ Mỗi hàm được liệt kê theo **tên và dòng nguồn** để có thể m
 | [`test_swe2d.py`](../_hanoi-city-os-archive/backend/python/tests/test_swe2d.py) | SWE-2D analytical checks, lake-at-rest, dam-break, boundaries, mass balance. |
 | [`test_urban_flood2d.py`](../_hanoi-city-os-archive/backend/python/tests/test_urban_flood2d.py) | Terrain-aware reduced flood solvers, wet/dry, rainfall/drainage/pump/volume. |
 
-### 13.3. Python 254 tests chứng minh điều gì?
+### 13.3. Python tests chứng minh điều gì?
 
-254 Python tests của snapshot này chứng minh các ca đã viết và assertion tương ứng đang pass khi chạy trong môi trường kiểm thử. Nó **không** chứng minh:
+Lịch sử: 254 tests (snapshot 06/12) → sau merge fix từ `temp/` là **289 tests pass** trước khi suite được gỡ khỏi source theo yêu cầu dọn dẹp (bản archive giữ bộ 254 cũ). Kết quả gần nhất chứng minh các ca đã viết và assertion tương ứng đang pass khi chạy trong môi trường kiểm thử. Nó **không** chứng minh:
 - mô hình đã hiệu chuẩn Hà Nội;
 - tất cả 26 section của math spec đã hiện thực đầy đủ;
 - kết quả đúng cho mọi kích thước lưới/thời tiết/biên;
@@ -1494,6 +1496,8 @@ Mỗi hàm được liệt kê theo **tên và dòng nguồn** để có thể m
 - `../_hanoi-city-os-archive/docs/PROGRESS.md` *(đã lưu trữ)*: bảng so sánh spec–implementation; xem ngày cập nhật.
 - `docs/API.md`: endpoint, roles, data contracts và websocket.
 - `docs/OPERATIONS.md`: vận hành và môi trường.
+- `docs/BAO_CAO_DO_AN.md` §6.12: kiểm kê độ phủ lõi toán–lý ~70% spec §2–§15, bảng trạng thái từng nhóm mô hình và danh sách module chưa expose.
+- `docs/assets/arch-hanoi-city-os.svg`, `docs/assets/math-coverage.svg`: sơ đồ kiến trúc và độ phủ (nguồn HTML chỉnh sửa được cùng thư mục).
 - `../_hanoi-city-os-archive/docs/project-guide/01_SYSTEM_ARCHITECTURE.md` *(đã lưu trữ)*: kiến trúc đích.
 - `../_hanoi-city-os-archive/docs/project-guide/02_MATH_AND_PHYSICS.md` *(đã lưu trữ)*: đặc tả toán-lý chi tiết.
 - `../_hanoi-city-os-archive/docs/project-guide/MATH_AND_PHYSICS.md` *(đã lưu trữ)*: tổng hợp toán-lý.
@@ -1547,8 +1551,8 @@ Mỗi hàm được liệt kê theo **tên và dòng nguồn** để có thể m
 | `urban_flood2d` reduced local-inertial/diffusive-wave | Không phải full SWE momentum solver |
 | `swe2d.py` 2D depth-averaged Saint-Venant prototype | Không phải Navier–Stokes 3D hoặc validation thực địa |
 | Terrain/water mesh Three.js | Không phải solver; chỉ trực quan hóa payload |
-| 35 analysis names | Không có nghĩa 35 module đều production-ready |
-| 254 Python tests | Không chứng minh độ chính xác ngoài miền test |
+| 35 analysis names | Không có nghĩa 35 module đều production-ready; 9 module toán (`bandit`, `cascade`, `conformal`, `games`, `microscopic`, `mpc`, `optimize`, `waterquality`, `rainfall`) có code nhưng chưa expose qua API/UI |
+| ~289 Python tests (đã gỡ khỏi source, lưu ở archive) | Không chứng minh độ chính xác ngoài miền test |
 | MongoDB persistence | Không có đầy đủ production ops/migrations/backup |
 | Optional Redis pub/sub | Không phải bắt buộc và không lưu dữ liệu chính |
 | Replay hash | Determinism trong cùng snapshot/code/data; không khẳng định reproducibility giữa mọi môi trường/nền tảng |
