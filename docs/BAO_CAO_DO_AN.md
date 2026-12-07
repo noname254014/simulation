@@ -555,7 +555,7 @@ flowchart TB
 | MySQL `hcos_core` + Mongo `hcos_ts` + Redis Streams | MongoDB duy nhất + Redis optional cho WS | ⚠️ đơn giản hóa có chủ đích |
 | Docker Compose, CI/CD | chạy trực tiếp npm+python | ❌ lộ trình |
 
-**Hình 4.1a — Sơ đồ kiến trúc triển khai thực tế** (vẽ theo skill `diagram-design`, tông học thuật tối giản; bản HTML chỉnh sửa được: `docs/assets/arch-hanoi-city-os.html`):
+**Hình 4.1a — Sơ đồ kiến trúc triển khai thực tế** (bản HTML chỉnh sửa được: `docs/assets/arch-hanoi-city-os.html`):
 
 ![Kiến trúc Hanoi City OS](assets/arch-hanoi-city-os.svg)
 
@@ -1095,28 +1095,29 @@ flowchart LR
 
 **Kết quả tổng hợp: lõi mô phỏng toán–lý đạt khoảng 70%** đặc tả §2–§15 — nhóm thủy văn/ngập cao nhất (~85%, gồm SCS-CN, Flood-lite, `urban_flood2d`, `swe2d`, `rainfall.py`), nhóm AI Cortex & mạng thấp nhất (~55%, chủ yếu baseline thay vì RL thật).
 
-**Hình 6.12a — Độ phủ theo nhóm mục của đặc tả** (skill `diagram-design`; bản HTML chỉnh sửa được: `docs/assets/math-coverage.html`):
+**Hình 6.12a — Độ phủ theo nhóm mục của đặc tả** (bản HTML chỉnh sửa được: `docs/assets/math-coverage.html`):
 
 ![Độ phủ lõi toán-lý](assets/math-coverage.svg)
 
-**Bảng 6.12 — Trạng thái theo nhóm mô hình:**
+**Bảng 6.12 — Ma trận độ phủ lõi toán–lý theo từng mục đặc tả:**
 
-| Nhóm spec | Module triển khai | Trạng thái |
-|---|---|---|
-| §2 Đa nhịp/ghép nối | `multirate.py`, `multirate_coupling.py` | ✅ ~90% — coupling có sẵn trong run chuẩn |
-| §3 Giao thông & nhu cầu | `simulator.py` (CTM), `demand.py`, `assignment.py` | ✅ ~80% — `microscopic.py` (IDM/MOBIL) có nhưng chưa nối vào sim chính/UI |
-| §4 Trò chơi & gán lưu lượng | `equilibrium.py`, `games.py` (Wardrop/Stackelberg) | ✅ ~75% |
-| §5 Tín hiệu | `signals.py` (đã merge: sóng xanh 2 chiều, `cycle_sweep`) | ✅ ~70% — chưa có actuated/adaptive signal |
-| §6 Metro | `metro.py` (đã merge: logit shares, line cascade) | ✅ ~75% — chưa có dispatch MILP |
-| §7 Thủy văn & ngập | `hydrology.py`, `urban_flood2d.py`, `swe2d.py`, `rainfall.py`, `flood2d.py`, `shallowwater*.py` | ✅ ~85% — solver mạnh nhất của dự án |
-| §8 Tác động/cascade | `impact.py`, `cascade.py` (betweenness, k-core, percolation, SIR, viability) | ⚠️ ~65% — `cascade.py` có code nhưng **chưa nằm trong whitelist `analysis.py`** → chưa demo được qua API/UI |
-| §9 Lưới điện | `powergrid.py` (PTDF/LODF), `power_dispatch.py`, `power_balance.py` | ⚠️ ~55% — chưa có OPF đầy đủ, pin Li-ion |
-| §10 Không khí | `airquality.py`, `chemistry.py` | ⚠️ ~60% |
-| §11 Tối ưu/điều khiển | `optimize.py`, `mpc.py`, `nsga2.py`, `pump_lp.py`, `safecontrol.py` | ⚠️ ~65% — chưa có VRP (đã ghi ngoài phạm vi spec) |
-| §12 Kiểm chứng/UQ | `montecarlo.py`, `mms.py`, `conformal.py`, `identifiability.py`, `assimilation.py`, `metrics.py`, `si.py`, `invariants.py`, `invariant_extras.py` | ✅ ~75% |
-| §13 Bất biến | `invariants.py` + `invariant_extras.py` | ⚠️ ~55% — chỉ tập con INV của spec |
-| §14 AI Cortex | `bandit.py`, `shield.py`, `rgcn.py` (lite) | ⚠️ ~40–55% — baseline thay RL/CMDP thật |
-| §15 Mạng & phục hồi | `resilience.py` (Bruneau), `sectorpack.py`, `cascade.py` | ⚠️ ~65% |
+| § spec | Nội dung đặc tả | Module/code triển khai | Độ phủ | Trạng thái & hạn chế |
+|---|---|---|---|---|
+| §2 | Đa nhịp, ghép nối mô hình | `multirate.py`, `multirate_coupling.py` | ~90% | Coupling 5 s CTM ↔ 60 s flood-lite có sẵn trong run chuẩn; chiều reverse dùng proxy chưa hiệu chuẩn |
+| §3 | Giao thông & nhu cầu | `simulator.py` (CTM/LWR), `demand.py`, `assignment.py` | ~80% | `microscopic.py` (IDM/MOBIL) có code nhưng chưa nối vào sim chính/UI |
+| §4 | Trò chơi & gán lưu lượng | `equilibrium.py`, `games.py` | ~75% | Wardrop/PoA/Stackelberg mức giản lược; chưa có MFG đầy đủ |
+| §5 | Tín hiệu giao thông | `signals.py` | ~70% | Đã có sóng xanh 2 chiều + `cycle_sweep`; chưa có actuated/adaptive signal |
+| §6 | Metro | `metro.py` | ~75% | Đã merge logit shares, line cascade; chưa có dispatch MILP |
+| §7 | Thủy văn & ngập | `hydrology.py`, `urban_flood2d.py`, `swe2d.py`, `rainfall.py`, `flood2d.py`, `shallowwater*.py` | ~85% | Nhóm mạnh nhất: SCS-CN, Flood-lite, 2 solver terrain 2-D có benchmark giải tích |
+| §8 | Tác động & cascade | `impact.py`, `cascade.py` | ~65% | `cascade.py` (betweenness, k-core, percolation, SIR, viability) có code nhưng **chưa nằm trong whitelist `analysis.py`** → chưa demo được qua API/UI |
+| §9 | Lưới điện | `powergrid.py`, `power_dispatch.py`, `power_balance.py` | ~55% | PTDF/LODF/N-1 có; chưa có OPF/ED đầy đủ, pin Li-ion |
+| §10 | Chất lượng không khí | `airquality.py`, `chemistry.py` | ~60% | Gaussian plume/AQI/chemistry rút gọn, nhiều nhãn U |
+| §11 | Tối ưu & điều khiển | `optimize.py`, `mpc.py`, `nsga2.py`, `pump_lp.py`, `safecontrol.py` | ~65% | PID/SPSA/LP/NSGA-II rút gọn; VRP ngoài phạm vi spec |
+| §12 | Kiểm chứng & UQ | `montecarlo.py`, `mms.py`, `conformal.py`, `identifiability.py`, `assimilation.py`, `metrics.py`, `si.py`, `invariants.py`, `invariant_extras.py` | ~75% | Đủ bộ công cụ UQ; `mms.py` chỉ cho bài toán nhiệt 1D, không phải SWE |
+| §13 | Bất biến | `invariants.py`, `invariant_extras.py` | ~55% | Chỉ tập con INV của spec; chưa có ma trận INV-01…20 đầy đủ |
+| §14 | AI Cortex | `bandit.py`, `shield.py`, `rgcn.py` | ~40–55% | Baseline (LinUCB, shield, R-GCN lite); chưa có RL/CMDP thật, world model |
+| §15 | Mạng & phục hồi | `resilience.py`, `sectorpack.py`, `cascade.py` | ~65% | Bruneau 4 chiều + SPF-lite; một phần hàm cascade chưa expose |
+| §16–18 | Danh mục module, kiểm chứng, lộ trình | `analysis.py` registry | — | §16 là catalog đối chiếu (đã dùng làm cơ sở bảng này); §17–18 là ma trận trạng thái và lộ trình, không phải mô hình cần code |
 
 **Tính năng có code nhưng chưa thể demo** (module tồn tại, không có trong `VALID_MODULES`/`MODULE_LABELS`): `bandit`, `cascade`, `conformal`, `games`, `microscopic`, `mpc`, `optimize`, `waterquality`, `rainfall`. Muốn demo được chỉ cần thêm handler vào `analysis.py` + label vào `AnalysisPage.tsx` — việc nhỏ, đáng làm ở phiên sau.
 
