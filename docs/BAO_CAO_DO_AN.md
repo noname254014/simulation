@@ -429,16 +429,16 @@ Sending/receiving được giới hạn bởi biểu đồ cơ bản tam giác; 
 
 \[
 
-rac{\partial U}{\partial t}+
-rac{\partial F(U)}{\partial x}+
-rac{\partial G(U)}{\partial y}=S_b+S_f+S_r.
+\frac{\partial U}{\partial t}+
+\frac{\partial F(U)}{\partial x}+
+\frac{\partial G(U)}{\partial y}=S_b+S_f+S_r.
 \]
 
 Với `h > 0`, các flux lý tưởng:
 
 \[
-F=egin{bmatrix}q_x\q_x^2/h+gh^2/2\q_xq_y/h\end{bmatrix},\qquad
-G=egin{bmatrix}q_y\q_xq_y/h\q_y^2/h+gh^2/2\end{bmatrix}.
+F=\begin{bmatrix}q_x\\ q_x^2/h+gh^2/2\\ q_x q_y/h\end{bmatrix},\qquad
+G=\begin{bmatrix}q_y\\ q_x q_y/h\\ q_y^2/h+gh^2/2\end{bmatrix}.
 \]
 
 Địa hình đáy `z` được xử lý bằng hydrostatic reconstruction tại mặt ô để giữ nghiệm lake-at-rest; flux số dùng Rusanov. Ma sát Manning được xử lý bán ẩn. Wet/dry đặt vận tốc bằng 0 khi độ sâu dưới ngưỡng `h_dry`.

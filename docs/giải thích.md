@@ -349,9 +349,7 @@ flowchart LR
 CTM là rời rạc hóa theo cell của phương trình bảo toàn lưu lượng giao thông LWR:
 
 \[
-rac{\partial 
-ho}{\partial t}+rac{\partial q(
-ho)}{\partial x}=0
+\frac{\partial \rho}{\partial t}+\frac{\partial q(\rho)}{\partial x}=0
 \]
 
 Trong Fundamental Diagram tam giác:
@@ -376,11 +374,11 @@ Những module này có thể được gọi từ Analysis; không mặc định
 SCS-CN dùng Curve Number để ước tính abstraction/runoff tích lũy. Với rainfall depth `P` (mm), abstraction ratio λ và retention `S` (phụ thuộc CN), cấu trúc công thức tiêu chuẩn là:
 
 \[
-S=rac{25400}{CN}-254,\qquad I_a=\lambda S
+S=\frac{25400}{CN}-254,\qquad I_a=\lambda S
 \]
 
 \[
-Q=egin{cases}0,&P\le I_a\rac{(P-I_a)^2}{P-I_a+S},&P>I_a\end{cases}
+Q=\begin{cases}0,&P\le I_a\\\frac{(P-I_a)^2}{P-I_a+S},&P>I_a\end{cases}
 \]
 
 Code cũng có mixed CN và phân bố rainfall IDF alternating-block theo phút. Đơn vị phải luôn kiểm tra: mưa thường mm hoặc mm/h; thể tích nước m³; cell depth m; flow m³/s.
