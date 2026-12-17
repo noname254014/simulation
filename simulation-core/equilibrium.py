@@ -186,6 +186,8 @@ def shapley_value_sampled(
     """Monte-Carlo Shapley via random permutation sampling (n > 8 feasible)."""
     import random as _random
 
+    if isinstance(n_permutations, bool) or not isinstance(n_permutations, int) or n_permutations < 1:
+        raise ValueError("n_permutations must be a positive integer.")  # was ZeroDivisionError for 0 (B59)
     rng = _random.Random(seed)
     n = len(players)
     if n == 0:

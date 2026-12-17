@@ -117,3 +117,59 @@ def identifiability_report(
             "analysis for that). U."
         ),
     }
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Additive (B55): unit-free practical identifiability by SVD of the log-sensitivity matrix.
+# ``identifiability_report`` above ranks parameters by the column norm of dy/dtheta, which depends on the UNITS of
+# theta (re-expressing a length in mm instead of m multiplies the column by 1000) and only finds collinear PAIRS.
+# With S~_ij = theta_j dy_i/dtheta_j the singular values are unit-free and a near-zero one exposes a collinear
+# combination of any size (e.g. a*b*c enters only as a product).
+# ---------------------------------------------------------------------------------------------------------------
+def identifiability_svd(
+    model: Callable[[Sequence[float]], Sequence[float]],
+    theta: Sequence[float],
+    param_names: Sequence[str] | None = None,
+    rel_step: float = 1e-5,
+    sv_tol: float = 1e-6,
+    share_tol: float = 0.1,
+) -> dict[str, Any]:
+    """SVD diagnostic of the log-sensitivity matrix at ``theta`` (all theta_j must be non-zero).
+
+    Returns singular values, the condition number, the numerical rank (sigma_k > sv_tol sigma_1), the unit-norm
+    right singular vectors of the unidentifiable subspace and, per parameter, ``null_share`` = ||V_null[j, :]||;
+    a parameter is ``practically_identifiable`` if its share is <= ``share_tol`` (U thresholds).
+    Local (at ``theta``) and linear: not a proof of structural identifiability.
+    """
+    th = [float(t) for t in theta]
+    if not th or any((not math.isfinite(t)) or t == 0.0 for t in th):
+        raise ValueError("theta must be non-empty, finite and non-zero (log-sensitivities).")
+    names = list(param_names) if param_names else [f"theta_{i}" for i in range(len(th))]
+    if len(names) != len(th):
+        raise ValueError("param_names length mismatch")
+    S = sensitivity_matrix(model, th, rel_step)
+    n_out, n_par = len(S), len(th)
+    if n_out < 1:
+        raise ValueError("model returned no outputs.")
+    rows = [[S[i][j] * th[j] for j in range(n_par)] for i in range(n_out)]
+    if any(not math.isfinite(x) for r in rows for x in r):
+        raise ValueError("non-finite sensitivity.")
+    import numpy as _np
+
+    a = _np.array(rows, dtype=float)
+    _, sv, vt = _np.linalg.svd(a, full_matrices=True)
+    s1 = float(sv[0]) if sv.size else 0.0
+    rank = int((sv > sv_tol * s1).sum()) if s1 > 0 else 0
+    null = vt[rank:].T
+    share = _np.sqrt((null ** 2).sum(axis=1)) if null.size else _np.zeros(n_par)
+    smallest = float(sv[-1]) if n_out >= n_par and sv.size == n_par else 0.0
+    return {
+        "singular_values": [float(x) for x in sv],
+        "rank": rank,
+        "n_params": n_par,
+        "condition_number": (s1 / smallest) if smallest > 0 else math.inf,
+        "null_share": {n: float(share[j]) for j, n in enumerate(names)},
+        "practically_identifiable": {n: bool(share[j] <= share_tol) for j, n in enumerate(names)},
+        "unidentifiable_directions": [{n: float(null[j, k]) for j, n in enumerate(names)} for k in range(null.shape[1])],
+        "note": "Local log-sensitivity SVD (unit-free); not a structural identifiability proof. U.",
+    }

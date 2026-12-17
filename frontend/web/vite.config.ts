@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -6,6 +7,15 @@ const webPort = Number(process.env.VITE_PORT ?? 5173);
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      // main app + standalone Hanoi city viewer (city.html, no login)
+      input: {
+        main: resolve(import.meta.dirname, "index.html"),
+        city: resolve(import.meta.dirname, "city.html"),
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: webPort,

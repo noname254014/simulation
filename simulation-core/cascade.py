@@ -7,14 +7,23 @@ Iterate: remove failed nodes, redistribute flow, repeat until stable.
 
 Also provides k-core decomposition and a simple bond-percolation threshold
 estimate. All are structural/synthetic analyses (U).
+
+DOC-02 section 15 audit (Batch 15): the betweenness here was wrong (path counts were accumulated against the BFS
+direction, so every node got 0 and no Motter-Lai cascade ever propagated); it now delegates to ``centrality.betweenness``
+(Brandes).  ``motter_lai_cascade`` uses C_i = (1 + alpha) L_i(0) of DOC-02 8.4 with the load being the weighted node
+betweenness, an explicit initial failure and a ``converged`` flag.  ``k_core`` delegates to ``percolation`` (O(m) peeling,
+simple graphs only).  ``sir_final_size`` follows 15.8 (T = beta/(beta+gamma), Poisson S = 1 - exp(-z T S)); the previous
+mean-field mix of beta/gamma and <k>-1 was not that model.  ``simulate_sir`` / ``viability_2d_kernel`` are unchanged because
+``analysis.py`` still calls them; exact 1-D viability and SIR thresholds live in ``viability`` and ``percolation``.
 """
 
 from __future__ import annotations
 
 import heapq
 import math
-from collections import defaultdict
-from typing import Any
+from typing import Any, Callable
+
+import numpy as np
 
 
 def _dijkstra(n: int, adj: dict[int, dict[int, float]], src: int):
@@ -36,36 +45,10 @@ def _dijkstra(n: int, adj: dict[int, dict[int, float]], src: int):
 
 
 def betweenness_centrality(n: int, edges: list[tuple[int, int, float]]) -> list[float]:
-    """Approximate weighted betweenness via Dijkstra + path counting."""
-    adj: dict[int, dict[int, float]] = defaultdict(dict)
-    for u, v, w in edges:
-        adj[u][v] = w
-        adj[v][u] = w
-    bc = [0.0] * n
-    for s in range(n):
-        dist, prev = _dijkstra(n, adj, s)
-        # count shortest paths and accumulate
-        # dependency accumulation (Brandes) — simplified: count via predecessors
-        sigma = [0.0] * n
-        sigma[s] = 1.0
-        order = sorted(range(n), key=lambda x: dist[x])
-        for v in reversed(order):
-            if math.isinf(dist[v]):
-                continue
-            # predecessors: nodes u with dist[u]+w(u,v)==dist[v]
-            for u, w in adj.get(v, {}).items():
-                if abs(dist[u] + w - dist[v]) < 1e-9:
-                    sigma[u] += sigma[v]
-        delta = [0.0] * n
-        for v in reversed(order):
-            if math.isinf(dist[v]) or v == s:
-                continue
-            for u, w in adj.get(v, {}).items():
-                if abs(dist[u] + w - dist[v]) < 1e-9 and sigma[v] > 0:
-                    delta[u] += (sigma[u] / sigma[v]) * (1 + delta[v])
-            bc[v] += delta[v] if v != s else 0.0
-    # normalize: undirected -> divide by 2
-    return [x / 2.0 for x in bc]
+    """Weighted (length) node betweenness, unordered pairs (Brandes); see ``centrality.betweenness``."""
+    import centrality
+
+    return centrality.betweenness(n, edges, weighted=True)
 
 
 def motter_lai_cascade(
@@ -73,65 +56,73 @@ def motter_lai_cascade(
     edges: list[tuple[int, int, float]],
     alpha: float,
     max_rounds: int = 50,
+    initial_failures: tuple[int, ...] | list[int] = (),
 ) -> dict[str, Any]:
-    """Run the Motter-Lai cascade; returns failed set per round.
+    """Motter-Lai (2002) overload cascade (DOC-02 8.4): load = node betweenness, capacity C_i = (1 + alpha) L_i(0).
 
-    alpha in [0,1]: higher alpha => more capacity heterogeneity => larger cascades.
+    The initial failures are removed first; then, round by round, loads are recomputed on the surviving graph and every node
+    with L_i > C_i is removed (synchronous update) until none is overloaded or ``max_rounds`` is hit (``converged`` False).
+    With no initial failure nothing can fail (L_i(0) <= C_i).  A relative 1e-12 guard keeps float noise from failing a node
+    whose load is unchanged.  Label U: alpha is a synthetic tolerance and the outcome is sensitive to it (report a range).
     """
-    adj_edges = [e for e in edges]
-    active = set(range(n))
-    # capacities from betweenness on the full network
-    bc = betweenness_centrality(n, adj_edges)
-    bmin, bmax = min(bc), max(bc)
-    capacity = [1.0 - alpha * ((b - bmin) / (bmax - bmin) if bmax > bmin else 0.0) for b in bc]
-    rounds = []
+    import centrality
+
+    if alpha < 0 or not math.isfinite(alpha) or max_rounds < 1:
+        raise ValueError("need alpha >= 0 and max_rounds >= 1")
+    init = sorted({int(v) for v in initial_failures})
+    if any(not 0 <= v < n for v in init):
+        raise ValueError("initial failure out of range")
+    load0 = centrality.betweenness(n, edges, weighted=True)
+    capacity = [(1.0 + alpha) * x for x in load0]
+    active = set(range(n)) - set(init)
+    rounds: list[list[int]] = []
+    converged = False
     for _ in range(max_rounds):
-        sub_edges = [e for e in adj_edges if e[0] in active and e[1] in active]
-        # loads: recompute betweenness on remaining network
         rem = sorted(active)
         idx = {node: i for i, node in enumerate(rem)}
-        sub = [(idx[u], idx[v], w) for u, v, w in sub_edges]
-        if not rem:
-            failed_now = []
-        else:
-            bc_sub = betweenness_centrality(len(rem), sub) if sub else [0.0] * len(rem)
-            loads = {rem[i]: bc_sub[i] for i in range(len(rem))}
-            failed_now = [node for node in rem if loads.get(node, 0.0) > capacity[node]]
+        sub = [(idx[u], idx[v], w) for u, v, w in edges if u in active and v in active]
+        loads = centrality.betweenness(len(rem), sub, weighted=True) if rem else []
+        failed_now = [node for i, node in enumerate(rem) if loads[i] > capacity[node] * (1.0 + 1e-12) + 1e-12]
         if not failed_now:
+            converged = True
             break
-        for node in failed_now:
-            active.discard(node)
-        rounds.append(sorted(failed_now))
+        active.difference_update(failed_now)
+        rounds.append(failed_now)
     total_failed = n - len(active)
     return {
+        "initial_failures": init,
         "failed_per_round": rounds,
         "total_failed": total_failed,
         "survivors": len(active),
         "cascade_size": total_failed / n,
-        "note": "Motter-Lai 2002 overload cascade; capacities U/synthetic.",
+        "converged": converged,
+        "note": "Motter-Lai 2002 overload cascade, C=(1+alpha)L(0); alpha U/synthetic.",
     }
 
 
+def make_motter_lai_model(
+    n: int,
+    edges: list[tuple[int, int, float]],
+    alpha_range: tuple[float, float] = (0.0, 0.5),
+    max_rounds: int = 50,
+) -> Callable[[int, np.random.Generator], float]:
+    """cascade_model(v, rng) -> cascade size for ``centrality.criticality_screen``: alpha ~ U(alpha_range) from the stream."""
+    lo, hi = alpha_range
+    if not 0.0 <= lo <= hi:
+        raise ValueError("need 0 <= alpha_lo <= alpha_hi")
+
+    def model(v: int, rng: np.random.Generator) -> float:
+        alpha = float(rng.uniform(lo, hi))
+        return float(motter_lai_cascade(n, edges, alpha, max_rounds, initial_failures=(v,))["cascade_size"])
+
+    return model
+
+
 def k_core(n: int, edges: list[tuple[int, int, float]], k: int) -> list[int]:
-    """Return nodes in the k-core (unweighted degree)."""
-    adj: dict[int, set[int]] = defaultdict(set)
-    for u, v, _ in edges:
-        adj[u].add(v)
-        adj[v].add(u)
-    degree = {i: len(adj.get(i, ())) for i in range(n)}
-    removed = set()
-    stack = [i for i in range(n) if degree[i] < k]
-    while stack:
-        u = stack.pop()
-        if u in removed:
-            continue
-        removed.add(u)
-        for v in adj.get(u, ()):
-            if v not in removed:
-                degree[v] -= 1
-                if degree[v] < k:
-                    stack.append(v)
-    return sorted(set(range(n)) - removed)
+    """Nodes in the k-core (unweighted degree); Batagelj-Zaversnik peeling in ``percolation``; simple graphs only."""
+    import percolation
+
+    return percolation.k_core_nodes(n, [(e[0], e[1]) for e in edges], k)
 
 
 def percolation_threshold_er(avg_degree: float) -> float:
@@ -146,24 +137,17 @@ def percolation_threshold_er(avg_degree: float) -> float:
 
 
 def sir_final_size(avg_degree: float, beta: float, gamma: float) -> dict[str, float]:
-    """SIR epidemic final-size estimate via message-passing for ER networks.
+    """SIR final size on a Poisson (ER) network (DOC-02 15.8).
 
-    R0 = beta/gamma * (avg_degree - 1) approx for configuration model;
-    final fraction r solves r = 1 - exp(-R0 * r) (Poisson approx).
+    T = beta/(beta + gamma) (constant contact rate, exponential infectious period); epidemic iff T z > 1 (R0 = T z with
+    kappa' = z for Poisson); S = 1 - exp(-z T S).  Heterogeneous degree distributions: ``percolation.sir_final_size_config``.
     """
-    if gamma <= 0:
-        raise ValueError("gamma must be positive.")
-    R0 = (beta / gamma) * max(0.0, avg_degree - 1.0)
-    if R0 <= 1:
-        return {"R0": R0, "final_fraction": 0.0}
-    # solve r = 1 - exp(-R0 r) by fixed point
-    r = 0.5
-    for _ in range(1000):
-        r_new = 1.0 - math.exp(-R0 * r)
-        if abs(r_new - r) < 1e-12:
-            break
-        r = r_new
-    return {"R0": R0, "final_fraction": r}
+    import percolation
+
+    if avg_degree <= 0:
+        raise ValueError("avg_degree must be positive")
+    t = percolation.transmissibility_exponential(beta, gamma)
+    return {"T": t, "R0": t * avg_degree, "final_fraction": percolation.sir_final_size_poisson(avg_degree, t)}
 
 
 def viability_1d_interval(
@@ -180,7 +164,8 @@ def viability_1d_interval(
     Discretize [lo,hi] into n_grid states; a state is viable if there EXISTS a
     control keeping it inside safe_set for `steps` steps under dynamics
     x' = x + f(x, u)*dt with u sampled from a small grid. Backward induction.
-    Returns surviving interval endpoints approximation. U/simplified.
+    Returns surviving interval endpoints approximation. U/simplified.  Grid-limited (nearest-cell rule, fixed control grid);
+    the exact interval recursion of DOC-02 15.10 is ``viability.viability_interval_1d``.
     """
     if not (lo < hi) or dt <= 0 or steps < 1 or n_grid < 2:
         raise ValueError("bad parameters")

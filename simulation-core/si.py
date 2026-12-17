@@ -149,3 +149,73 @@ def structural_identifiability_check(
             "structural identifiability; multi-point/global SI not proven. U."
         ),
     }
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Additive (B54): corrected per-parameter flags, null-space directions and generic rank over several test points.
+# ``structural_identifiability_check`` above sets  flag_j = (rank drops without column j) OR (||column j|| > tol);
+# the second term is True for almost every parameter, so for x' = -a b x, y = x both a and b are reported
+# "identifiable" although only the product a*b is.  Column j is identifiable iff it is NOT in the span of the other
+# columns, i.e. iff every null vector of the Jacobian has a zero j-th component.
+# ---------------------------------------------------------------------------------------------------------------
+def structural_identifiability_report(
+    output_exprs: list[str],
+    state_names: list[str],
+    rhs_exprs: list[str],
+    param_names: list[str],
+    order: int = 3,
+    tol: float = 1e-8,
+    n_points: int = 3,
+) -> dict[str, Any]:
+    """Rank/null-space diagnostic of the Lie-derivative parameter Jacobian J = d(L_f^k h)/d theta (U, necessary condition).
+
+    The Jacobian is evaluated at ``n_points`` deterministic test points (a single point can sit on a rank-deficient
+    set); the generic rank is the maximum over points and the null space is taken at the first point attaining it.
+    ``parameter_identifiable[p]`` is False when p has a non-zero component in some null direction
+    (||N[p,:]|| > sqrt(tol)); ``unidentifiable_directions`` lists the null vectors (unit norm, signs arbitrary).
+    """
+    import sympy as sp
+
+    if isinstance(n_points, bool) or not isinstance(n_points, int) or n_points < 1:
+        raise ValueError("n_points must be a positive integer.")
+    series = lie_derivative_series(output_exprs, state_names, rhs_exprs, param_names, order=order)["series"]
+    states = _state_vars(state_names)
+    if not isinstance(states, (list, tuple)):
+        states = [states]
+    params = sp.symbols(" ".join(param_names)) if len(param_names) > 1 else sp.symbols(param_names[0])
+    if not isinstance(params, (list, tuple)):
+        params = [params]
+    all_syms = list(states) + list(params)
+    local = {str(sym): sym for sym in all_syms}
+    jac_exprs = [[sp.diff(sp.sympify(d, locals=local), p) for p in params] for out in series for d in out]
+
+    best_rank, best_matrix = -1, None
+    ranks = []
+    for point in range(n_points):
+        values = {sym: 0.7 + 0.13 * i + 0.31 * point + 0.017 * point * i * i for i, sym in enumerate(all_syms)}
+        mat = np.array([[float(sp.N(e.subs(values))) for e in row] for row in jac_exprs], dtype=float)
+        if not np.all(np.isfinite(mat)):
+            raise ValueError("non-finite Jacobian entry at a test point; choose other expressions.")
+        rank = int(np.linalg.matrix_rank(mat, tol=tol))
+        ranks.append(rank)
+        if rank > best_rank:
+            best_rank, best_matrix = rank, mat
+    assert best_matrix is not None
+    _, sv, vt = np.linalg.svd(best_matrix)
+    n_par = len(param_names)
+    null = vt[best_rank:].T if best_rank < n_par else np.zeros((n_par, 0))
+    share = np.sqrt((null ** 2).sum(axis=1)) if null.size else np.zeros(n_par)
+    flags = {name: bool(share[j] <= np.sqrt(tol)) for j, name in enumerate(param_names)}
+    return {
+        "rank": best_rank,
+        "ranks_per_point": ranks,
+        "n_parameters": n_par,
+        "all_identifiable_at_point": best_rank >= n_par,
+        "parameter_identifiable": flags,
+        "null_space_share": {name: float(share[j]) for j, name in enumerate(param_names)},
+        "unidentifiable_directions": [
+            {name: float(null[j, k]) for j, name in enumerate(param_names)} for k in range(null.shape[1])
+        ],
+        "singular_values": [float(x) for x in sv],
+        "note": "Generic-rank diagnostic over several test points: necessary, not sufficient, for structural identifiability. U.",
+    }

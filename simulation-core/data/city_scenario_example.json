@@ -1,0 +1,14 @@
+{
+  "id": "custom_flash_flood",
+  "name": "Lũ quét + sập cầu + mất điện cục bộ",
+  "description": "Ví dụ kịch bản tuỳ biến: mưa 150 mm/45 phút, sông tràn, một trục chính bị chặn, 50 % tín hiệu mất điện.",
+  "duration_s": 4200,
+  "events": [
+    {"type": "wind", "t0_s": 300, "t1_s": 4200, "speed_mps": 18},
+    {"type": "rain", "t0_s": 300, "duration_s": 2700, "total_mm": 150, "label": "Mưa lớn"},
+    {"type": "river_overflow", "t0_s": 900, "t1_s": 3600, "q_m3_s": 60, "ramp_s": 600},
+    {"type": "closure", "t0_s": 1200, "t1_s": 3600, "n": 1, "highway": ["primary"], "capacity_factor": 0.0, "label": "Sập cầu / chặn trục chính"},
+    {"type": "blackout", "t0_s": 1500, "t1_s": 3300, "fraction": 0.5, "t_ups_s": 300, "label": "Mất điện một nửa khu vực"},
+    {"type": "ped", "t0_s": 300, "t1_s": 4200, "activity": 0.3}
+  ]
+}

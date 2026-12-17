@@ -197,18 +197,7 @@ def _analysis_signals(scenario: dict[str, Any], params: dict[str, Any]) -> dict[
     speed = float(sp.get("speed_mps", min(float(l["free_speed_mps"]) for l in _LINKS)))
     cycle = float(sp.get("cycle_s", 90.0))
     weights = sp.get("weights")
-    result = signals.green_wave_offsets(
-        distances, speed, cycle, weights,
-        reverse_speed_mps=sp.get("reverse_speed_mps"),
-        forward_priority=float(sp.get("forward_priority", 1.0)),
-    )
-    # Optional two-way residual sweep over candidate cycle lengths (§5.6).
-    sweep_cycles = sp.get("cycle_sweep_s")
-    if isinstance(sweep_cycles, list) and sweep_cycles:
-        result["cycle_sweep"] = signals.green_wave_cycle_sweep(
-            distances, speed, [float(c) for c in sweep_cycles], weights,
-            reverse_speed_mps=sp.get("reverse_speed_mps"),
-        )
+    result = signals.green_wave_offsets(distances, speed, cycle, weights)
     result["note"] = (
         "Closed-form green-wave offsets for the corridor links (U). "
         "Full MAXBAND MILP and actuated/max-pressure control are not implemented."
@@ -894,7 +883,6 @@ def _analysis_swe2d(scenario: dict[str, Any], run: dict[str, Any], params: dict[
             bed_elevation_m=fp.get("bed_elevation_m"),
             initial_depth_m=fp.get("initial_depth_m"),
             cfl=float(fp.get("cfl", 0.45)),
-            breach_span=int(fp.get("breach_span", 1)),
         )
     except swe2d.SWE2DError as exc:
         raise ValueError(str(exc)) from exc
