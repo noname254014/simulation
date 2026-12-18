@@ -21,7 +21,7 @@ import type { Signals } from "./signals";
 import type { Traffic, Vehicle } from "./traffic";
 import type { Door, World } from "./world";
 
-export type AState = "inside" | "walking" | "waitDrive" | "driving" | "waitMetro" | "riding" | "stranded";
+export type AState = "inside" | "walking" | "sheltering" | "waitDrive" | "driving" | "waitMetro" | "riding" | "stranded";
 export type Mode = "walk" | "moto" | "car" | "metro";
 
 export type Leg =
@@ -63,7 +63,9 @@ export interface StepCtx {
   rainMmH: number;
   demandThrottle: number; // 0..1 multiplies departure rate (orchestrator)
   metroBias: number; // utility bonus for metro (orchestrator)
-  walkSpeedFactor: number; // < 1 on flooded / muddy ground
+  walkSpeedFactor: number; // global factor
+  groundFactor?: (x: number, y: number) => number; // local factor from water / mud / wind (environment)
+  windMps?: number;
 }
 
 /** Relative trip rate by hour (label U): morning and evening peaks. */
@@ -74,7 +76,7 @@ export function hourProfile(h: number): number {
 
 export class Agents {
   readonly list: Agent[] = [];
-  readonly counts: Record<AState, number> = { inside: 0, walking: 0, waitDrive: 0, driving: 0, waitMetro: 0, riding: 0, stranded: 0 };
+  readonly counts: Record<AState, number> = { inside: 0, walking: 0, sheltering: 0, waitDrive: 0, driving: 0, waitMetro: 0, riding: 0, stranded: 0 };
   readonly modeTrips: Record<Mode, number> = { walk: 0, moto: 0, car: 0, metro: 0 };
   tripsDone = 0;
   tripMinSum = 0;
@@ -328,13 +330,28 @@ export class Agents {
       switch (a.state) {
         case "inside":
           if (t >= a.nextT) {
+            // in a storm most people stay indoors: the departure is postponed with probability stormStay
+            const stormStay = Math.min(0.95, Math.max(ctx.rainMmH / 60, ((ctx.windMps ?? 0) - 15) / 20));
+            if (stormStay > 0.1 && this.rng.next() < stormStay) {
+              a.nextT = t + 120;
+              break;
+            }
             if (this.plan(a, ctx)) this.nextLeg(a, ctx);
             else a.nextT = t + 300;
           }
           break;
         case "walking": {
           const w = a.walker!;
-          const done = stepWalker(this.world, this.signals, w, t, dt, ctx.walkSpeedFactor);
+          const gf = ctx.groundFactor ? ctx.groundFactor(w.x, w.y) : 1;
+          // heavy rain / storm wind: some pedestrians run for cover and wait it out (probability per second scales with params.population.shelterProp)
+          const bad = ctx.rainMmH > 15 || (ctx.windMps ?? 0) > 22;
+          if (bad && this.rng.next() < this.params.population.shelterProp * Math.min(1, Math.max(ctx.rainMmH / 40, ((ctx.windMps ?? 0) - 15) / 20)) * dt / 30) {
+            a.state = "sheltering";
+            a.vis = 0;
+            a.waitSince = t;
+            break;
+          }
+          const done = stepWalker(this.world, this.signals, w, t, dt, ctx.walkSpeedFactor * gf);
           a.x = w.x;
           a.y = w.y;
           a.hx = w.hx;
@@ -342,6 +359,12 @@ export class Agents {
           if (done) this.nextLeg(a, ctx);
           break;
         }
+        case "sheltering":
+          if ((ctx.rainMmH < 5 && (ctx.windMps ?? 0) < 16) || t - a.waitSince > 1500) {
+            a.state = "walking";
+            a.vis = 1;
+          }
+          break;
         case "waitDrive": {
           const leg = a.legs[a.li] as Extract<Leg, { kind: "drive" }>;
           const v = this.traffic.spawn(leg.vehicle, leg.route, leg.s, leg.destS, a.id, t);

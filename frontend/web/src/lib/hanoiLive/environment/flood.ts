@@ -27,6 +27,8 @@ export interface FloodStats {
   inflowVolM3: number;
   drainedVolM3: number;
   infiltratedVolM3: number;
+  lakeGainM3: number; // net water gained by the lake (excluding rain falling on it)
+  riverSinkM3: number; // net water that left the land through the permanent river stage (Dirichlet)
 }
 
 export class Flood {
@@ -36,15 +38,19 @@ export class Flood {
   readonly peak: Float32Array; // maximum depth reached in each cell
   readonly clog: Float32Array; // storm-drain clogging 0..1 (written by debris)
   readonly wet: Float32Array; // soil saturation 0..1
-  readonly stats: FloodStats = { volumeM3: 0, maxDepth: 0, meanDepthWet: 0, inundatedKm2: 0, rainVolM3: 0, inflowVolM3: 0, drainedVolM3: 0, infiltratedVolM3: 0 };
+  readonly stats: FloodStats = { volumeM3: 0, maxDepth: 0, meanDepthWet: 0, inundatedKm2: 0, rainVolM3: 0, inflowVolM3: 0, drainedVolM3: 0, infiltratedVolM3: 0, lakeGainM3: 0, riverSinkM3: 0 };
   overflowQ = 0; // m3/s over the river bank band (scenario)
   drainMmH = 40;
+  pumpQ = 0; // pumping stations (m3/s), removes water from flooded cells in proportion to the excess depth
   infiltrationMmH = 10;
   readonly sources: { cell: number; q: number }[] = []; // extra point inflows (m3/s)
   private readonly t: Terrain;
   private readonly nMan: Float32Array;
   private readonly outV: Float32Array;
   private simTime = 0;
+  private lakeVol0 = 0;
+  private lakeRainV = 0;
+  private riverSink = 0;
 
   constructor(terrain: Terrain) {
     this.t = terrain;
@@ -57,9 +63,13 @@ export class Flood {
     this.wet = new Float32Array(n).fill(0.25);
     this.nMan = new Float32Array(n);
     this.outV = new Float32Array(n);
+    const area0 = terrain.grid.dx * terrain.grid.dx;
     for (let k = 0; k < n; k++) {
       this.nMan[k] = terrain.water[k] ? 0.03 : terrain.paved[k] ? 0.025 : 0.06;
-      if (terrain.water[k] === 1) this.h[k] = Math.max(0, terrain.lakeSurface - terrain.z[k]!);
+      if (terrain.water[k] === 1) {
+        this.h[k] = Math.max(0, terrain.lakeSurface - terrain.z[k]!);
+        this.lakeVol0 += this.h[k]! * terrain.phi[k]! * area0;
+      }
       else if (terrain.water[k] === 2) this.h[k] = Math.max(0, terrain.riverSurface - terrain.z[k]!);
     }
   }
@@ -180,9 +190,7 @@ export class Flood {
         if (i > 0) dv += qx[a - 1]! * Math.min(phi[a]!, phi[a - 1]!);
         if (j < ny - 1) dv -= qy[a]! * Math.min(phi[a]!, phi[a + nx]!);
         if (j > 0) dv += qy[a - nx]! * Math.min(phi[a]!, phi[a - nx]!);
-        const w = water[a]!;
-        if (w === 2) continue; // river: Dirichlet stage below
-        h[a] = Math.max(0, h[a]! + (dt * dv) / (dx * phi[a]!));
+        h[a] = Math.max(0, h[a]! + (dt * dv) / (dx * phi[a]!)); // river cells too: the Dirichlet reset below books the exchange
       }
     }
     // --- sources / sinks -------------------------------------------------------------------------------------------------------------
@@ -198,13 +206,15 @@ export class Flood {
       const p = phi[a]!;
       if (rain > 0) {
         h[a] = h[a]! + rain / p;
-        rainV += rain * area;
+        if (w === 0) rainV += rain * area;
+        else if (w === 1) this.lakeRainV += rain * area;
       }
       if (w === 1) continue; // lake: rain only
       const ha = h[a]!;
       if (ha <= 0) continue;
-      if (paved[a]) {
-        const d = Math.min(ha * p, drain * (1 - this.clog[a]!) * (ha > 0.003 ? 1 : 0));
+      if (paved[a] || p < 0.95) {
+        // storm drains: full capacity on the carriageway, 35 % in built-up blocks (gullies, courtyards), none on open soil
+        const d = Math.min(ha * p, drain * (paved[a] ? 1 : 0.35) * (1 - this.clog[a]!) * (ha > 0.003 ? 1 : 0));
         h[a] = ha - d / p;
         drV += d * area;
       } else {
@@ -221,7 +231,12 @@ export class Flood {
     }
     for (const s of this.sources) h[s.cell] = h[s.cell]! + (s.q * dt) / (area * phi[s.cell]!);
     // permanent river stage
-    for (let a = 0; a < h.length; a++) if (water[a] === 2) h[a] = Math.max(0, this.t.riverSurface - z[a]!);
+    for (let a = 0; a < h.length; a++) {
+      if (water[a] !== 2) continue;
+      const nh = Math.max(0, this.t.riverSurface - z[a]!);
+      this.riverSink += (h[a]! - nh) * phi[a]! * area;
+      h[a] = nh;
+    }
     // soil saturation and peak depth
     const wetUp = (rainMmH / 3600) * 0.04 + 0.0008;
     for (let a = 0; a < h.length; a++) {
@@ -230,6 +245,15 @@ export class Flood {
       if (!paved[a] && !water[a]) {
         const w0 = this.wet[a]!;
         this.wet[a] = Math.min(1, Math.max(0, w0 + dt * ((ha > 0.005 || rainMmH > 1 ? wetUp : 0) * (1 - w0) - 1.2e-5 * w0)));
+      }
+    }
+    if (this.pumpQ > 0) {
+      let wsum = 0;
+      for (let a = 0; a < h.length; a++) if (!water[a] && h[a]! > 0.05) wsum += (h[a]! - 0.05) * phi[a]! * area;
+      if (wsum > 0) {
+        const f = Math.min(1, (this.pumpQ * dt) / wsum);
+        for (let a = 0; a < h.length; a++) if (!water[a] && h[a]! > 0.05) h[a] = h[a]! - f * (h[a]! - 0.05);
+        drV += Math.min(wsum, this.pumpQ * dt);
       }
     }
     this.simTime += dt;
@@ -247,7 +271,9 @@ export class Flood {
     let wetN = 0;
     let wetSum = 0;
     let inund = 0;
+    let lake = 0;
     for (let k = 0; k < grid.n; k++) {
+      if (water[k] === 1) lake += this.h[k]! * phi[k]! * a;
       if (water[k]) continue;
       const hk = this.h[k]!;
       vol += hk * phi[k]! * a;
@@ -263,13 +289,15 @@ export class Flood {
     s.maxDepth = mx;
     s.meanDepthWet = wetN ? wetSum / wetN : 0;
     s.inundatedKm2 = inund / 1e6;
+    s.lakeGainM3 = lake - this.lakeVol0 - this.lakeRainV;
+    s.riverSinkM3 = this.riverSink;
   }
 
   /** Relative mass-balance error  |V - V0 - rain - inflow + drained + infiltrated| / max(1, rain + inflow). */
   massError(): number {
     const s = this.stats;
     this.refreshStats();
-    const v = s.volumeM3;
+    const v = s.volumeM3 + s.lakeGainM3 + s.riverSinkM3;
     const input = s.rainVolM3 + s.inflowVolM3;
     return Math.abs(v - (input - s.drainedVolM3 - s.infiltratedVolM3)) / Math.max(1, input);
   }

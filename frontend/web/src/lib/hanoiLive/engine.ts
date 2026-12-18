@@ -10,6 +10,7 @@
  */
 import type { CityBundle } from "../hanoiCity/types";
 import { Agents, type StepCtx } from "./agents";
+import { Environment } from "./environment/environment";
 import { computeKpi, type Kpi } from "./kpi";
 import { Metro } from "./metro";
 import { cloneParams, type Params } from "./params";
@@ -43,6 +44,7 @@ export class LiveEngine {
   readonly traffic: Traffic;
   readonly metro: Metro;
   readonly agents: Agents;
+  readonly environment: Environment;
   readonly ctrl: Control = { ...NEUTRAL_CONTROL };
   readonly env: Env = { rainMmH: 0, windMps: 2 };
   t = 0;
@@ -55,6 +57,7 @@ export class LiveEngine {
     this.signals = new Signals(this.world, this.params, this.rng);
     this.traffic = new Traffic(this.world, this.params, this.signals, this.router, this.rng);
     this.metro = new Metro(this.world, this.params, this.rng);
+    this.environment = new Environment(this.world, this.params, this.rng, this.signals, this.traffic);
     this.agents = new Agents(this.world, this.params, this.rng, this.router, this.traffic, this.metro, this.signals);
   }
 
@@ -69,12 +72,17 @@ export class LiveEngine {
   }
 
   step(dt = 0.5): void {
-    const rain = this.env.rainMmH;
-    const wet = 1 - 0.25 * Math.min(1, rain / 40);
-    this.traffic.speedMul.fill(this.ctrl.speedFactor * wet);
+    const env = this.environment;
+    env.step(dt, this.t);
+    this.env.rainMmH = env.weather.rainMmH;
+    this.env.windMps = env.weather.wind;
+    const wet = 1 - 0.25 * Math.min(1, this.env.rainMmH / 40) - 0.2 * env.weather.fog;
+    const sm = this.traffic.speedMul;
+    for (let l = 0; l < sm.length; l++) sm[l] = this.ctrl.speedFactor * wet * env.surface.speedFactor(l);
     this.signals.update(this.t, (l) => this.traffic.queue[l]!);
     const ctx: StepCtx = {
-      t: this.t, hour: this.hour(), rainMmH: rain, demandThrottle: this.ctrl.demandThrottle, metroBias: this.ctrl.metroBias, walkSpeedFactor: 1 - 0.1 * Math.min(1, rain / 30),
+      t: this.t, hour: this.hour(), rainMmH: this.env.rainMmH, demandThrottle: this.ctrl.demandThrottle, metroBias: this.ctrl.metroBias,
+      walkSpeedFactor: 1, groundFactor: (x, y) => env.groundFactor(x, y), windMps: env.weather.wind,
     };
     this.agents.step(ctx, dt);
     this.traffic.step(this.t, dt);

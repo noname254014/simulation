@@ -24,7 +24,7 @@ export function computeKpi(e: LiveEngine): Kpi {
   const s = e.traffic.stats;
   const roadKm = e.world.links.reduce((a, l) => a + l.len, 0) / 1000;
   const c = e.agents.counts;
-  const out = c.walking + c.waitMetro + c.stranded;
+  const out = c.walking + c.sheltering + c.waitMetro + c.stranded;
   let dark = 0;
   for (const d of e.signals.dark) dark += d;
   return {

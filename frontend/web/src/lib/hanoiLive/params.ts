@@ -59,7 +59,7 @@ export const DEFAULT_PARAMS: Params = {
   transit: { metroHeadwayS: 300, metroDwellS: 25, metroSpeedKmh: 60, metroCapacity: 900 },
   signals: { cycleScale: 1, adaptive: 1 },
   props: { treeDensity: 4, signDensity: 3, binDensity: 2, litterCount: 700, lampSpacingM: 32, billboardShare: 0.15, shopSignShare: 0.5 },
-  world: { drainMmH: 40, infiltrationMmH: 10, buildingResilience: 1, treeResilience: 1, cleanupCrews: 2 },
+  world: { drainMmH: 40, infiltrationMmH: 10, buildingResilience: 1, treeResilience: 1, cleanupCrews: 10 },
   nn: { enabled: 1, controlPeriodS: 15 },
 };
 

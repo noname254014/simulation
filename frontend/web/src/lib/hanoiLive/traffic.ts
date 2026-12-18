@@ -86,6 +86,7 @@ export class Traffic {
   readonly closed: Uint8Array;
   readonly speedMul: Float32Array;
   readonly depth: Float32Array; // flood depth on the carriageway (m), written by the environment
+  readonly blockW: Float32Array; // lateral width (m) occupied by obstacles on each link
   readonly queue: Int16Array; // queued vehicles per link (v < 1 m/s within 45 m of the stop line)
   readonly boxes: Vehicle[][];
   readonly stats: TrafficStats = { n: 0, moving: 0, queued: 0, stalled: 0, abandoned: 0, meanSpeed: 0, speedRatio: 1, arrived: 0, meanTripS: 0, byKind: { car: 0, moto: 0, bus: 0, obstacle: 0 } };
@@ -113,6 +114,7 @@ export class Traffic {
     this.speedMul = new Float32Array(L).fill(1);
     this.depth = new Float32Array(L);
     this.queue = new Int16Array(L);
+    this.blockW = new Float32Array(L);
     this.boxes = Array.from({ length: world.nodes.length }, () => []);
     this.winner = new Int32Array(world.nodes.length).fill(-1);
   }
@@ -121,6 +123,7 @@ export class Traffic {
   linkCost = (li: number): number => {
     if (this.closed[li]) return Infinity;
     const l = this.world.links[li]!;
+    if (this.blockW[li]! >= l.width * 0.85) return Infinity;
     const d = this.depth[li]!;
     if (d > 0.6) return Infinity;
     const q = this.queue[li]!;
@@ -164,7 +167,14 @@ export class Traffic {
       state: "stalled", stallT: 0, violator: false, decided: -1, ticket: -1, boxNode: -1, boxIn: -1, acc: 0, born: t, waited: 0, dist: 0, lcCool: 0, tag, vuln: 1, replanT: -99, stamp: -1,
     };
     this.insert(link, v);
+    this.recountBlock(link);
     return v;
+  }
+
+  private recountBlock(li: number): void {
+    let w = 0;
+    for (const o of this.lv[li]!) if (o.kind === "obstacle") w += o.wid;
+    this.blockW[li] = w;
   }
 
   removeVehicle(v: Vehicle): void {
@@ -173,6 +183,7 @@ export class Traffic {
     if (i >= 0) a.splice(i, 1);
     this.releaseBox(v);
     this.removed.push(v);
+    if (v.kind === "obstacle") this.recountBlock(v.link);
   }
 
   private pickLat(kind: VKind, width: number, lanes: number): number {
@@ -246,7 +257,7 @@ export class Traffic {
   private hasRoom(v: Vehicle): boolean {
     const nl = v.route[v.ri + 1];
     if (nl === undefined) return true;
-    if (this.closed[nl] || this.depth[nl]! > 0.6) return false;
+    if (this.closed[nl] || this.depth[nl]! > 0.6 || this.blockW[nl]! >= this.world.links[nl]!.width * 0.85) return false;
     const na = this.lv[nl]!;
     const rear = na[na.length - 1];
     if (rear && rear.s - rear.len < v.len + (v.kind === "moto" ? 0.5 : 1.5)) return false;
@@ -518,7 +529,7 @@ export class Traffic {
           if (d > thr && v.v < 3) {
             v.state = "stalled";
             v.stallT = 0;
-          }
+          } else if (v.waited > 900 && v.v < 0.3) v.state = "abandoned"; // hopelessly stuck: the driver leaves the vehicle
           if (v.route[v.ri + 1] !== undefined && L.len - v.s < 50 && v.s > 3) this.checkRoute(v, t);
           if (v.v > 0.5) moving++;
           else if (v.waited > 3) queued++;
@@ -547,7 +558,7 @@ export class Traffic {
 
   private checkRoute(v: Vehicle, t: number): void {
     const nl = v.route[v.ri + 1]!;
-    if (!this.closed[nl] && this.depth[nl]! <= 0.6) return;
+    if (!this.closed[nl] && this.depth[nl]! <= 0.6 && this.blockW[nl]! < this.world.links[nl]!.width * 0.85) return;
     if (t - v.replanT < 4) return;
     v.replanT = t;
     const goal = v.route[v.route.length - 1]!;
