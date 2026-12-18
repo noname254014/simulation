@@ -51,7 +51,7 @@ AI ngoài: đầu ra LLM = **dữ liệu không tin cậy** (RUL-16/48): parse c
 | Mốc | Trọng số | Trạng thái |
 |---|---|---|
 | M1 Khảo sát + bàn giao + đẩy nhánh GitHub | 5 | xong |
-| M2 Lõi sống: `rng` ✔ `params` ✔ `world` ✔ `routing` ✔ · `signals` `traffic` `pedestrians` `metro` `planner/agents` `engine` `kpi` ☐ | 22 | ~30% |
+| M2 Lõi sống: `rng` `params` `world` `routing` `signals` `traffic` `pedestrians` `metro` `agents` `kpi` `engine` ✔ + `tools/{traffic_smoke,live_bench}.ts` ✔ (còn: trú mưa/ngập cho người đi bộ, xe buýt tùy chọn) | 22 | ~90% |
 | M3 Môi trường + vật lý/hư hại + vẽ 3D: `environment/{dem,flood,weather}` `physics/{structures,vegetation,furniture,debris,surface}` `render/*` | 20 | 0% |
 | M4 Mạng nơ-ron: `nn/*` + `simulation-core/neural_orchestrator.py` + test song song + benchmark | 13 | 0% |
 | M5 Kịch bản: `events/*` `scenario.ts` KPI | 10 | 0% |
@@ -85,3 +85,6 @@ cd ../../simulation-core && python3 -m pytest tests -q -p no:cacheprovider
 - 2026-12-17 (phiên A): đọc PLAN/AGENTS_RULES; khảo sát `CityScene`/`geometry`/`city.json` (72 nút, 212 liên kết, 8 đèn, 880 nhà, 1 tuyến metro); viết `rng.ts`, `params.ts`, `world.ts`, `routing.ts`. **Việc kế tiếp:** `signals.ts` → `traffic.ts` → `pedestrians.ts` → `metro.ts` → `planner.ts` → `engine.ts` → chạy headless.
 
 - 2026-12-17 (phiên A, tiếp): clone `noname254014/simulation`, tạo nhánh `feat/hanoi-live-city`, chép `simulation-core` (bản hoàn chỉnh), viewer replay `/hanoi3d` (+`city.html`, `public/city`), `lib/hanoiCity`, `lib/hanoiLive` vào đúng cây remote (giữ nguyên backend/frontend mới hơn của chủ repo; chỉ ghép 3 sửa nhỏ: `vite.config.ts` (2 input), `App.tsx` (route `/hanoi3d`), `AppShell.tsx` (mục menu 07)). `tsc` sạch + `vite build` OK (main + city). Sửa `routing.ts` cho `erasableSyntaxOnly`. **Việc kế tiếp:** `signals.ts` → `traffic.ts` → … (xem §4).
+- 2026-12-18 (phiên B): viết `signals.ts` (2 pha, chia xanh thích ứng theo hàng đợi, mất điện), `traffic.ts` (IDM + dòng hỗn hợp xe máy lách làn, cổng giao lộ: đèn / FIFO+hộp giao lộ / chống tràn hàng đợi, vật cản, ngập làm chết máy), `pedestrians.ts` (đi phải vỉa hè, chờ đèn, băng qua), `metro.ts` (tàu qua lại, hành khách riêng lẻ), `agents.ts` (gravity + MNL + chuỗi chặng), `kpi.ts`, `engine.ts`, `tools/live_bench.ts`. Gỡ lỗi nhờ smoke test: (1) spawn đè xe sắp vào link, (2) xe đã giữ hộp giao lộ bị `winner` khóa (deadlock), (3) điểm dừng đích không đạt do cân bằng IDM s0, (4) trượt ngang đè xe lân cận. Kết quả: 3500 tác tử, 120 phút mô phỏng trong 6,7 s (≈1070× thời gian thực, 0,47 ms/bước), ~100–120 xe, tốc độ TB ~31 km/h, tỉ lệ chuyến đi bộ/xe máy/ô tô/metro ≈ 49/41/5/12 % (nhãn U). Còn thấy ~1 cặp xe chồng nhẹ ở giao lộ (chấp nhận, ghi trong báo cáo).
+- **Việc kế tiếp (M3):** `environment/{dem,flood,weather}.ts`, `physics/{structures,vegetation,furniture,debris,surface}.ts`, rồi `render/*` + móc `CityScene`.
+- **Push GitHub:** đang bị 403 (Claude GitHub App chưa có quyền ghi vào repo). Commit nằm cục bộ trong `/home/claude/simulation`; khi có quyền: `git -c push.negotiate=true push -u origin feat/hanoi-live-city`.

@@ -53,7 +53,7 @@ export interface Params {
 export const DEFAULT_PARAMS: Params = {
   seed: 20261217,
   clockStartH: 9.5,
-  population: { count: 1400, ownMoto: 0.62, ownCar: 0.16, meanDwellMin: 32, walkSpeed: 1.34, walkSd: 0.22, maxWalkM: 900, shelterProp: 0.6, tripRate: 1 },
+  population: { count: 3500, ownMoto: 0.62, ownCar: 0.16, meanDwellMin: 20, walkSpeed: 1.34, walkSd: 0.22, maxWalkM: 900, shelterProp: 0.6, tripRate: 1 },
   modes: { walkAsc: 0.2, motoAsc: 1.1, carAsc: 0.1, metroAsc: 0.2 },
   vehicles: { speedFactor: 1, speedSd: 0.1, carHeadwayS: 1.3, motoHeadwayS: 0.8, redLightViolation: 0.03, busShare: 0 },
   transit: { metroHeadwayS: 300, metroDwellS: 25, metroSpeedKmh: 60, metroCapacity: 900 },
