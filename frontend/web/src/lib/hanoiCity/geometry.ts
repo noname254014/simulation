@@ -184,7 +184,7 @@ export function buildCentreLines(links: RoadLink[]): THREE.BufferGeometry {
 }
 
 // ---------------------------------------------------------------------------------------------------- buildings
-const WALL_TINTS: [number, number, number][] = [
+export const WALL_TINTS: [number, number, number][] = [
   [0.86, 0.8, 0.68],
   [0.78, 0.72, 0.62],
   [0.9, 0.86, 0.78],

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hà Nội Live · dev harness</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0a0d12; color: #dfe6ee; font: 12px/1.4 ui-monospace, monospace; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      #hud { position: fixed; left: 8px; top: 8px; background: #000a; padding: 6px 8px; border-radius: 4px; white-space: pre; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="hud">loading…</div>
+    <script type="module" src="/src/liveDev.ts"></script>
+  </body>
+</html>

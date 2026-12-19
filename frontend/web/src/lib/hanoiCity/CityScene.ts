@@ -88,6 +88,10 @@ export class CityScene {
   readonly camera: THREE.PerspectiveCamera;
   readonly controls: OrbitControls;
   onFrame: ((info: FrameInfo) => void) | null = null;
+  /** Live-city hook: called every animation frame before rendering (see lib/hanoiLive/render/LiveRenderer). */
+  liveHook: ((dtWall: number, nowMs: number) => void) | null = null;
+  /** When true the replay-driven layers (agents, flood, rain, lamps) and the static buildings are hidden: the live layers draw them instead. */
+  private liveMode = false;
 
   private city: CityBundle;
   private opts: SceneOptions = { ...DEFAULT_OPTIONS };
@@ -101,9 +105,9 @@ export class CityScene {
   private metroGroup = new THREE.Group();
   private tunnelGroup = new THREE.Group();
   private metros: MetroView[] = [];
-  private hemi = new THREE.HemisphereLight(0xdfeeff, 0x5c6b55, 1.0);
-  private sun = new THREE.DirectionalLight(0xfff2d8, 1.1);
-  private bg = new THREE.Color(0x9cc7e6);
+  readonly hemi = new THREE.HemisphereLight(0xdfeeff, 0x5c6b55, 1.0);
+  readonly sun = new THREE.DirectionalLight(0xfff2d8, 1.1);
+  readonly bg = new THREE.Color(0x9cc7e6);
 
   private bikeMesh!: THREE.InstancedMesh;
   private carMesh!: THREE.InstancedMesh;
@@ -465,11 +469,30 @@ export class CityScene {
     if (floodChanged) this.lastIndex = -1;
   }
 
+  /** Switch between replay mode (default) and live mode (replay layers + static buildings hidden). */
+  setLiveMode(on: boolean): void {
+    this.liveMode = on;
+    this.applyOptions();
+  }
+
+  get isLive(): boolean {
+    return this.liveMode;
+  }
+
+  /** The ground plane (live layers lower its opacity in x-ray mode just like the replay mode does). */
+  get groundMesh(): THREE.Mesh {
+    return this.ground;
+  }
+
   private applyOptions(): void {
-    this.buildingMesh.visible = this.opts.buildings;
-    if (this.floodMesh) this.floodMesh.visible = this.opts.flood;
-    this.pedMesh.visible = this.opts.peds;
-    for (const m of [this.bikeMesh, this.carMesh, this.busMesh]) m.visible = this.opts.vehicles;
+    const live = this.liveMode;
+    this.buildingMesh.visible = this.opts.buildings && !live;
+    for (const m of [this.trainMesh, this.queueMesh, this.barrierMesh, this.beaconMesh]) m.visible = !live;
+    if (live) this.rain.visible = false; // in replay mode the rain layer is switched by the replay refresh itself
+    if (this.lampMesh) this.lampMesh.visible = !live;
+    if (this.floodMesh) this.floodMesh.visible = this.opts.flood && !live;
+    this.pedMesh.visible = this.opts.peds && !live;
+    for (const m of [this.bikeMesh, this.carMesh, this.busMesh]) m.visible = this.opts.vehicles && !live;
     this.labelGroup.visible = this.opts.labels;
     this.tunnelGroup.visible = this.opts.xray;
     const gm = this.ground.material as THREE.MeshLambertMaterial;
@@ -596,6 +619,7 @@ export class CityScene {
     }
     if (this.cameraMode === "follow") this.followTrain();
     else this.controls.update();
+    this.liveHook?.(dtWall, nowMs);
     this.renderer.render(this.scene, this.camera);
   }
 
