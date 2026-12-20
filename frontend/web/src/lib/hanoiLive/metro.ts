@@ -47,6 +47,8 @@ const DEC = 1.1;
 const MIN_BLOCK = 180;
 
 export class Metro {
+  /** orchestrator output: multiplies the platform dwell time (shorter = more throughput, but less boarding time) */
+  dwellMult = 1;
   readonly lines: LineState[] = [];
   /** called when a passenger leaves a train at station `station` of `line` */
   onAlight: (agent: number, line: number, station: number) => void = () => undefined;
@@ -152,7 +154,7 @@ export class Metro {
           tr.s = target;
           tr.v = 0;
           tr.state = "dwell";
-          tr.dwellLeft = p.metroDwellS * (L.status === "reduced" ? 2 : 1);
+          tr.dwellLeft = p.metroDwellS * (L.status === "reduced" ? 2 : 1) * this.dwellMult;
         }
       }
     }

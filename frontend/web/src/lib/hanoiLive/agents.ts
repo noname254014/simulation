@@ -12,6 +12,7 @@
  *      (`routeDrive`), metro legs queue on the platform and ride individually.
  * Agents are NOT created or destroyed: dwelling agents are simply invisible inside their building.
  */
+import type { Attractor } from "./events/state";
 import type { Metro } from "./metro";
 import type { Params } from "./params";
 import { makeWalker, stepWalker, type Walker } from "./pedestrians";
@@ -66,6 +67,10 @@ export interface StepCtx {
   walkSpeedFactor: number; // global factor
   groundFactor?: (x: number, y: number) => number; // local factor from water / mud / wind (environment)
   windMps?: number;
+  riskAversion?: number; // orchestrator: multiplies the probability of staying indoors in bad weather (1 = neutral)
+  shelterBoost?: number; // orchestrator: multiplies the sheltering rate of pedestrians in bad weather (1 = neutral)
+  attractors?: Attractor[]; // scenario: spatial attraction / repulsion of destinations
+  scnDemand?: number; // scenario: activity multiplier (< 1 postpones scheduled departures, > 1 shortens the dwell after a trip); 1 = calm
 }
 
 /** Relative trip rate by hour (label U): morning and evening peaks. */
@@ -149,7 +154,7 @@ export class Agents {
   }
 
   /** Gravity destination choice for agent `a`. */
-  private chooseDest(a: Agent, r: Rng): number {
+  private chooseDest(a: Agent, r: Rng, att?: Attractor[]): number {
     const A = this.world.buildings[a.building]!;
     let best = -1;
     let bestScore = -Infinity;
@@ -160,7 +165,8 @@ export class Agents {
       const d = Math.hypot(A.cx - B.cx, A.cy - B.cy);
       if (d < 40) continue;
       // Gumbel-max trick: argmax(log P + Gumbel) samples from P ~ exp(-d / 1200)
-      const score = -d / 1200 + r.gumbel();
+      let score = -d / 1200 + r.gumbel();
+      if (att) for (const q of att) if (Math.hypot(B.cx - q.x, B.cy - q.y) < q.r) score += Math.log(Math.max(1e-3, q.weight)); // reweights P by q.weight (Gumbel-max)
       if (score > bestScore) {
         bestScore = score;
         best = j;
@@ -182,7 +188,7 @@ export class Agents {
   /** Decide where / how agent `a` goes; returns false when no feasible trip exists. */
   private plan(a: Agent, ctx: StepCtx): boolean {
     const r = this.rng.fork(a.id * 7919 + a.trips);
-    const dest = this.chooseDest(a, r);
+    const dest = this.chooseDest(a, r, ctx.attractors);
     if (dest < 0) return false;
     const w = this.world;
     const A = w.buildings[a.building]!;
@@ -301,7 +307,7 @@ export class Agents {
     const door = this.world.buildings[a.building]!.door;
     a.x = door.x;
     a.y = door.y;
-    const rate = Math.max(0.15, hourProfile(ctx.hour) * this.params.population.tripRate * ctx.demandThrottle);
+    const rate = Math.max(0.15, hourProfile(ctx.hour) * this.params.population.tripRate * ctx.demandThrottle * Math.max(1, ctx.scnDemand ?? 1));
     a.nextT = ctx.t + 120 + this.rng.exp((this.params.population.meanDwellMin * 60) / rate);
   }
 
@@ -331,9 +337,15 @@ export class Agents {
         case "inside":
           if (t >= a.nextT) {
             // in a storm most people stay indoors: the departure is postponed with probability stormStay
-            const stormStay = Math.min(0.95, Math.max(ctx.rainMmH / 60, ((ctx.windMps ?? 0) - 15) / 20));
+            const stormStay = Math.min(0.95, Math.max(ctx.rainMmH / 60, ((ctx.windMps ?? 0) - 15) / 20) * (ctx.riskAversion ?? 1));
             if (stormStay > 0.1 && this.rng.next() < stormStay) {
               a.nextT = t + 120;
+              break;
+            }
+            const sd = ctx.scnDemand ?? 1;
+            if (sd < 1 && this.rng.next() > sd) {
+              // scenario "people stay home / heat": thin the scheduled departures (the calm schedule was drawn before the event started)
+              a.nextT = t + 60 + this.rng.range(0, 120);
               break;
             }
             if (this.plan(a, ctx)) this.nextLeg(a, ctx);
@@ -345,7 +357,7 @@ export class Agents {
           const gf = ctx.groundFactor ? ctx.groundFactor(w.x, w.y) : 1;
           // heavy rain / storm wind: some pedestrians run for cover and wait it out (probability per second scales with params.population.shelterProp)
           const bad = ctx.rainMmH > 15 || (ctx.windMps ?? 0) > 22;
-          if (bad && this.rng.next() < this.params.population.shelterProp * Math.min(1, Math.max(ctx.rainMmH / 40, ((ctx.windMps ?? 0) - 15) / 20)) * dt / 30) {
+          if (bad && this.rng.next() < this.params.population.shelterProp * (ctx.shelterBoost ?? 1) * Math.min(1, Math.max(ctx.rainMmH / 40, ((ctx.windMps ?? 0) - 15) / 20)) * dt / 30) {
             a.state = "sheltering";
             a.vis = 0;
             a.waitSince = t;

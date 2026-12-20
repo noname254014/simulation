@@ -123,6 +123,29 @@ export class Structures {
     }
   }
 
+  /**
+   * Fire damage (scenario hook): burning for `dt` seconds at `intensity` (0..1) raises the damage states monotonically.
+   * Glass breaks first (time constant ~40 s at intensity 1), the roof covering is lost next (~90 s), a long fire ends in partial collapse (~600 s).
+   * Debris is emitted at the same thresholds as for wind damage, so the renderer shows the same broken-window / roof-loss / rubble states.
+   */
+  burn(i: number, dt: number, intensity: number): void {
+    const s = this.b[i];
+    const bd = this.world.buildings[i];
+    if (!s || !bd) return;
+    const k = Math.min(1, Math.max(0, intensity));
+    s.windows = Math.min(1, s.windows + (1 - s.windows) * Math.min(1, (k * dt) / 40));
+    s.roof = Math.min(1, s.roof + (1 - s.roof) * Math.min(1, (k * k * dt) / 90));
+    s.collapse = Math.min(1, s.collapse + (1 - s.collapse) * Math.min(1, (k * k * k * dt) / 600));
+    while (s.windows >= s.nextGlass && s.nextGlass <= 1) {
+      s.nextGlass += 0.12;
+      this.debris.spawn("glass", bd.cx + this.rng.range(-4, 4), bd.cy + this.rng.range(-4, 4), Math.min(bd.height, 9), this.rng.range(-1, 1), this.rng.range(-1, 1), 0.5, 0.15);
+    }
+    while (s.roof >= s.nextRoof && s.nextRoof <= 1) {
+      s.nextRoof += 0.25;
+      this.debris.spawn("sheet", bd.cx, bd.cy, bd.height, this.rng.range(-2, 2), this.rng.range(-2, 2), 3, 1.2);
+    }
+  }
+
   /** Explicit repair (monotone rule exception): clears a fraction of window/roof damage, e.g. by crews. */
   repair(i: number, amount: number): void {
     const s = this.b[i]!;

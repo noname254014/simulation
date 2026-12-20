@@ -138,6 +138,15 @@ export class Vegetation {
     }
   }
 
+  /** Scenario hook: fell a standing tree now (e.g. a "trees" event), direction `dir` (rad) or random. Returns false if it was not standing. */
+  fell(tr: Tree, t: number, dir?: number): boolean {
+    if (tr.state >= 2) return false;
+    tr.fall = dir ?? this.rng.range(0, 2 * Math.PI);
+    tr.branch = Math.max(tr.branch, 0.5);
+    this.topple(tr, t);
+    return true;
+  }
+
   private topple(tr: Tree, t: number): void {
     tr.state = 2;
     tr.fellAt = t;

@@ -125,8 +125,9 @@ export class LiveRenderer {
     const w = e.environment.weather;
     this.atmo.update({ hour: e.hour(), storm: w.storm, fog: w.fog, rainMmH: w.rainMmH, windU: w.windU, windV: w.windV, heatC: w.heatC }, dtw);
     const night = this.atmo.night;
-    this.buildings.setNight(night);
-    this.props.lampPower = this.lampPower;
+    const power = e.scn.power;
+    this.buildings.setNight(night * (0.15 + 0.85 * power)); // blackout: building lights go out (a few stay lit: generators / candles)
+    this.props.lampPower = this.lampPower * power;
     this.ground.setLight(0.3 + 0.7 * this.atmo.day * (1 - 0.5 * w.storm));
     this.sinceB += dtw;
     this.sinceG += dtw;
