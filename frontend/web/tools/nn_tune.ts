@@ -5,7 +5,7 @@
  * (CEM is a derivative-free search over a policy's parameters, cf. Salimans et al. 2017 / Mannor et al. 2003; the policy class here is only 10 numbers.)
  */
 import { spawn } from "node:child_process";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DEFAULT_THETA, THETA_KEYS, type Theta } from "../src/lib/hanoiLive/nn/teacher";
 import { Rng } from "../src/lib/hanoiLive/rng";
@@ -67,7 +67,18 @@ async function main(): Promise<void> {
   let sd = mu.map((m) => 0.4 * Math.abs(m) + 0.12);
   const log: unknown[] = [];
   let best = { th: { ...DEFAULT_THETA }, score: -Infinity, per: {} as Record<string, number> };
-  for (let it = 0; it < iters; it++) {
+  let startIt = 0;
+  // --init <theta.json>: start the search distribution at a previous best (the sandbox can be restarted, runs must be resumable)
+  const init = arg("init", "");
+  if (init) {
+    const th = JSON.parse(readFileSync(resolve(init), "utf8")) as Theta;
+    mu = THETA_KEYS.map((k) => th[k] ?? DEFAULT_THETA[k]);
+    sd = mu.map((m) => 0.15 * Math.abs(m) + 0.08);
+    best = { th, score: -Infinity, per: {} };
+    startIt = 1; // do not re-inject the default candidate
+    console.log("init from", init);
+  }
+  for (let it = startIt; it < startIt + iters; it++) {
     const cands: Theta[] = [];
     if (it === 0) cands.push({ ...DEFAULT_THETA });
     else cands.push(Object.fromEntries(THETA_KEYS.map((k, i) => [k, mu[i]!])) as unknown as Theta);
