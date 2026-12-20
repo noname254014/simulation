@@ -4,6 +4,7 @@ import { AppShell } from "./components/AppShell";
 import { AnalysisPage } from "./pages/AnalysisPage";
 import { Globe3DPage } from "./pages/Globe3DPage";
 import { HanoiCityPage } from "./pages/HanoiCityPage";
+import { HanoiLivePage } from "./pages/HanoiLivePage";
 import { AuthPage } from "./pages/AuthPage";
 import { AdminPage } from "./pages/AdminPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -52,6 +53,7 @@ export function App() {
         <Route path="/analysis" element={<AnalysisPage />} />
         <Route path="/globe3d" element={<Globe3DPage />} />
         <Route path="/hanoi3d" element={<HanoiCityPage />} />
+        <Route path="/hanoi-live" element={<HanoiLivePage />} />
         <Route path="/admin/users" element={<AdminOnly />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

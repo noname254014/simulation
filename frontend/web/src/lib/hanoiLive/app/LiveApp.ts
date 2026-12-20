@@ -39,6 +39,14 @@ export interface ProviderConfig {
 
 export const DEFAULT_PROVIDER: ProviderConfig = { kind: "local", baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini", proxyUrl: "http://127.0.0.1:8787/chat" };
 
+export interface BuilderEvent {
+  uid: number;
+  type: string;
+  startMin: number;
+  durationMin: number;
+  vals: Record<string, number | string>;
+}
+
 export interface AiEntry {
   id: number;
   phase: AiPhase;
@@ -94,6 +102,9 @@ export class LiveApp {
   /** scenario currently loaded in the "Kịch bản" tab (preset / user built / AI) */
   selected: ScenarioDef | null = null;
   autoAi = true;
+  /** events of the scenario builder (kept here so the tab can unmount without losing them) */
+  builder: BuilderEvent[] = [];
+  builderName = "Kịch bản của tôi";
   weightsInfo: { loaded: boolean; meta: Record<string, unknown> | null; note: string } = { loaded: false, meta: null, note: "chưa tải" };
   stats: ControllerView = { fps: 0, achievedSpeed: 0, simTime: 0, hour: 0 };
   notice = "";
@@ -132,7 +143,7 @@ export class LiveApp {
   async loadWeights(url: string): Promise<void> {
     try {
       const r = await fetch(url);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) throw new Error(r.ok ? "không có tệp trọng số" : `HTTP ${r.status}`);
       const j = (await r.json()) as WeightsFile;
       this.orch.loadWeights(j);
       this.weightsInfo = { loaded: true, meta: j.meta ?? null, note: "đã tải trọng số mạng nơ-ron" };

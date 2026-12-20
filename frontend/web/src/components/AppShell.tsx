@@ -16,6 +16,7 @@ const navigation = [
   { to: "/analysis", label: "Phân tích", short: "05" },
   { to: "/globe3d", label: "3D", short: "06" },
   { to: "/hanoi3d", label: "Hà Nội 3D", short: "07" },
+  { to: "/hanoi-live", label: "Hà Nội sống", short: "08" },
 ];
 
 export function AppShell() {

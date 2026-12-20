@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, "index.html"),
         city: resolve(import.meta.dirname, "city.html"),
+        live: resolve(import.meta.dirname, "live.html"),
       },
     },
   },
