@@ -1,0 +1,49 @@
+{
+  "basin_id": "demo-three-cell-flood-lite-v1",
+  "description": "Synthetic three-cell drainage path for formula verification; not Hanoi terrain or drainage data.",
+  "time_step_seconds": 60,
+  "cells": [
+    {
+      "id": "hyd-01",
+      "area_m2": 900.0,
+      "ground_elevation_m": 10.0,
+      "filled_elevation_m": 10.0,
+      "depression_storage_depth_m": 0.005,
+      "curve_number": 90.0,
+      "manning_roughness": 0.03,
+      "slope": 0.001,
+      "flow_length_m": 30.0,
+      "flow_width_m": 30.0,
+      "drainage_capacity_m3_per_s": 0.0025,
+      "downstream_index": 1
+    },
+    {
+      "id": "hyd-02",
+      "area_m2": 900.0,
+      "ground_elevation_m": 9.97,
+      "filled_elevation_m": 9.97,
+      "depression_storage_depth_m": 0.005,
+      "curve_number": 90.0,
+      "manning_roughness": 0.03,
+      "slope": 0.001,
+      "flow_length_m": 30.0,
+      "flow_width_m": 30.0,
+      "drainage_capacity_m3_per_s": 0.0025,
+      "downstream_index": 2
+    },
+    {
+      "id": "hyd-03",
+      "area_m2": 900.0,
+      "ground_elevation_m": 9.94,
+      "filled_elevation_m": 9.98,
+      "depression_storage_depth_m": 0.005,
+      "curve_number": 90.0,
+      "manning_roughness": 0.03,
+      "slope": 0.001,
+      "flow_length_m": 30.0,
+      "flow_width_m": 30.0,
+      "drainage_capacity_m3_per_s": 0.0025,
+      "downstream_index": null
+    }
+  ]
+}

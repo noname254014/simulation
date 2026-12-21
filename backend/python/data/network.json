@@ -1,0 +1,80 @@
+{
+  "dataset_id": "demo-corridor-synthetic-v1",
+  "description": "Synthetic four-link corridor for local demonstration; not a representation of Hanoi road data.",
+  "cell_length_m": 150.0,
+  "nodes": [
+    {
+      "id": "origin",
+      "type": "origin",
+      "turning_proportions": [1.0]
+    },
+    {
+      "id": "junction-01",
+      "type": "junction",
+      "turning_proportions": [[1.0]],
+      "priorities": [1.0]
+    },
+    {
+      "id": "junction-02",
+      "type": "junction",
+      "turning_proportions": [[1.0]],
+      "priorities": [1.0]
+    },
+    {
+      "id": "junction-03",
+      "type": "junction",
+      "turning_proportions": [[1.0]],
+      "priorities": [1.0]
+    },
+    {
+      "id": "sink",
+      "type": "sink"
+    }
+  ],
+  "links": [
+    {
+      "id": "edge-01",
+      "name": "Đoạn mô phỏng 01",
+      "from_node": "origin",
+      "to_node": "junction-01",
+      "lanes": 2,
+      "length_m": 600.0,
+      "free_speed_mps": 13.9,
+      "capacity_pcu_per_hour_per_lane": 1800.0,
+      "jam_density_pcu_per_km_per_lane": 150.0
+    },
+    {
+      "id": "edge-02",
+      "name": "Đoạn mô phỏng 02",
+      "from_node": "junction-01",
+      "to_node": "junction-02",
+      "lanes": 2,
+      "length_m": 600.0,
+      "free_speed_mps": 13.9,
+      "capacity_pcu_per_hour_per_lane": 1800.0,
+      "jam_density_pcu_per_km_per_lane": 150.0
+    },
+    {
+      "id": "edge-03",
+      "name": "Đoạn mô phỏng 03",
+      "from_node": "junction-02",
+      "to_node": "junction-03",
+      "lanes": 2,
+      "length_m": 600.0,
+      "free_speed_mps": 13.9,
+      "capacity_pcu_per_hour_per_lane": 1800.0,
+      "jam_density_pcu_per_km_per_lane": 150.0
+    },
+    {
+      "id": "edge-04",
+      "name": "Đoạn mô phỏng 04",
+      "from_node": "junction-03",
+      "to_node": "sink",
+      "lanes": 2,
+      "length_m": 600.0,
+      "free_speed_mps": 13.9,
+      "capacity_pcu_per_hour_per_lane": 1800.0,
+      "jam_density_pcu_per_km_per_lane": 150.0
+    }
+  ]
+}
