@@ -2,8 +2,8 @@
  * Buildings as physical objects: wind and flood fragility with progressive, monotone damage.
  *
  * Per building (keyed random strength factor f_b ~ lognormal(0, 0.25), fixed at start so a seed reproduces the same weak houses):
- *   P_w = Phi( ln(V_h / (m_w f_b)) / beta )   fraction of window glass broken      (m_w = 30 m/s, label U)
- *   P_r = Phi( ln(V_h / (m_r f_b)) / beta )   roof covering lost                     (m_r by building class: 34 ... 50 m/s)
+ *   P_w = Phi( ln(V_h / (m_w f_b)) / beta )   fraction of window glass broken      (m_w = 38 m/s, label U)
+ *   P_r = Phi( ln(V_h / (m_r f_b)) / beta )   roof covering lost                     (m_r by building class: 40 ... 56 m/s)
  *   P_c = Phi( ln(V_h / (m_c f_b)) / beta )   partial structural failure (collapse)   (m_c by class: 62 ... 85 m/s)
  *   P_f = Phi( ln(d / (0.7 f_b)) / 0.6 )      flood damage from depth d at the footprint (m)
  * with Phi the standard normal CDF, beta = 0.3 and V_h = V10 (h/10)^0.16 (clipped).  Each damage state moves towards its target
@@ -28,7 +28,9 @@ export function normCdf(x: number): number {
   return 0.5 * (1 + s * y);
 }
 
-const ROOF_M: Record<BuildKind, number> = { residential: 34, apartments: 46, commercial: 42, office: 50, other: 36 };
+const ROOF_M: Record<BuildKind, number> = { residential: 40, apartments: 52, commercial: 48, office: 56, other: 42 };
+/** median 10-m gust (m/s) that breaks half of a building's glazing (label U) */
+const WINDOW_M = 38;
 const COLLAPSE_M: Record<BuildKind, number> = { residential: 62, apartments: 85, commercial: 72, office: 85, other: 64 };
 
 export interface BuildingState {
@@ -85,7 +87,7 @@ export class Structures {
       const vh = v10 * Math.min(1.4, Math.max(0.9, Math.pow(Math.max(3, bd.height) / 10, 0.16)));
       const f = s.fm * res;
       if (vh > 10) {
-        const pw = normCdf(Math.log(vh / (30 * f)) / 0.3);
+        const pw = normCdf(Math.log(vh / (WINDOW_M * f)) / 0.3);
         const pr = normCdf(Math.log(vh / (ROOF_M[bd.kind] * f)) / 0.3);
         const pc = normCdf(Math.log(vh / (COLLAPSE_M[bd.kind] * f)) / 0.3);
         if (pw > s.windows) s.windows = Math.min(1, s.windows + (pw - s.windows) * Math.min(1, dt / 20));

@@ -75,10 +75,10 @@ await test("parseEvent: clamps, aliases (replay keys, minutes), selects, unknown
   assert.equal(({} as Record<string, unknown>).x, undefined);
 });
 
-await test("presets: all validate; typhoon carries the replay numbers", () => {
+await test("presets: all validate; typhoon uses the recalibrated wind (27 m/s mean, label U)", () => {
   const ty = PRESETS.find((p) => p.id === "typhoon")!;
   assert.equal(ty.events.length, 5);
-  assert.equal(ty.events.find((e) => e.type === "wind")!.p.speedMps, 30);
+  assert.equal(ty.events.find((e) => e.type === "wind")!.p.speedMps, 27);
   assert.equal(ty.events.find((e) => e.type === "rain")!.p.totalMm, 220);
   assert.equal(ty.events.find((e) => e.type === "blackout")!.p.upsS, 300);
 });

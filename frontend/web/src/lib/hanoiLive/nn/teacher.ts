@@ -22,9 +22,10 @@ export interface Theta {
   nightRelax: number; // cycleMult reduction at night (light traffic): -a * night
 }
 
+/** coefficients tuned by CEM (tools/nn_tune.ts) against benchmark J; label U — tuned on the synthetic city, not on measured data */
 export const DEFAULT_THETA: Theta = {
-  cycleLoad: 0.5, adaptLoad: 0.8, speedStorm: 0.4, demandStorm: 0.55, metroRain: 0.6,
-  dwellCrowd: 0.25, riskStorm: 0.8, shelterStorm: 0.8, floodDemand: 0.3, nightRelax: 0.15,
+  cycleLoad: 0.8502, adaptLoad: 1.1372, speedStorm: 0.3627, demandStorm: 0.3926, metroRain: -0.2000,
+  dwellCrowd: 0.3663, riskStorm: 0.4725, shelterStorm: 0.6319, floodDemand: 0.0834, nightRelax: 0.1444,
 };
 
 export const THETA_KEYS = Object.keys(DEFAULT_THETA) as (keyof Theta)[];

@@ -50,14 +50,14 @@ AI ngoài: đầu ra LLM = **dữ liệu không tin cậy** (RUL-16/48): parse c
 
 | Mốc | Trọng số | Trạng thái |
 |---|---|---|
-| M1 Khảo sát + bàn giao + đẩy nhánh GitHub | 5 | xong |
-| M2 Lõi sống: `rng` `params` `world` `routing` `signals` `traffic` `pedestrians` `metro` `agents` `kpi` `engine` ✔ + `tools/{traffic_smoke,live_bench}.ts` ✔ (còn: trú mưa/ngập cho người đi bộ, xe buýt tùy chọn) | 22 | ~90% |
-| M3 Môi trường + vật lý/hư hại + vẽ 3D: `environment/{terrain,flood,weather,environment}` ✔ `physics/{structures,vegetation,furniture,debris,surface}` ✔ (mô phỏng + test `tools/{env_test,storm_test}.ts`) · còn `render/{LiveLayer,buildingsLive,groundLive,props}` + móc `CityScene` ☐ | 20 | ~55% |
-| M4 Mạng nơ-ron: `nn/*` + `simulation-core/neural_orchestrator.py` + test song song + benchmark | 13 | 0% |
-| M5 Kịch bản: `events/*` `scenario.ts` KPI | 10 | 0% |
-| M6 UI: bảng thông số, trình dựng kịch bản, prompt AI (`ai/*`), proxy `scripts/ai-proxy.mjs`, bảng giám sát | 13 | 0% |
-| M7 Kiểm thử tổng (tsc, vite build, vitest/tsx, pytest, Playwright) | 7 | 0% |
-| M8 Báo cáo MD + HTML + sơ đồ + zip | 10 | 0% |
+| M1 Khảo sát + bàn giao + nhánh GitHub | 5 | xong |
+| M2 Lõi sống (`rng params world routing signals traffic pedestrians metro agents kpi engine`) | 22 | xong |
+| M3 Môi trường + vật lý/hư hại (`environment/*`, `physics/*`) + dựng hình 3D (`render/*`: nhà shader hư hại, mặt đất+nước, xe/người/metro, cây/đồ đường phố/rác, khí quyển) | 20 | xong; **gió đã hiệu chỉnh lại** (xem §5.8) |
+| M4 Mạng nơ-ron: `nn/*` + `simulation-core/neural_orchestrator.py` + song song TS↔Python + CEM tuner | 13 | mã + test xong; **còn: thu dữ liệu BC → huấn luyện → `public/city/orchestrator_weights.json` → đánh giá vs "off"** |
+| M5 Kịch bản: `events/*` (14 loại sự kiện, 11 preset, kết quả trước/sau) | 10 | xong (`tools/scn_test.ts` 12 test) |
+| M6 UI: `app/LiveApp.ts`, `ai/*` + `scripts/ai-proxy.mjs`, trang `/hanoi-live` (6 tab + bảng giám sát) | 13 | xong, đã thử bằng Playwright |
+| M7 Kiểm thử tổng | 7 | một phần (tsc, vite build, 4 bộ test tsx đã xanh); còn chạy lại toàn bộ cuối cùng |
+| M8 Báo cáo MD + HTML + sơ đồ + zip | 10 | chưa |
 
 ## 5. Quyết định thiết kế đã chốt (đừng đảo lại nếu không có lý do)
 
@@ -68,17 +68,42 @@ AI ngoài: đầu ra LLM = **dữ liệu không tin cậy** (RUL-16/48): parse c
 5. **Hư hại công trình**: đường cong mong manh lognormal, hư hại **đơn điệu** (cummax) trừ sự kiện sửa chữa tường minh (khớp doc 20 VUL).
 6. **Mạng nơ-ron**: MLP điều phối cấp thành phố (16→32→16→8) + (tùy chọn) SignalNet dùng chung trọng số cho từng giao lộ; huấn luyện Python/numpy bằng bắt chước chuyên gia (+DAgger), suy luận TS; **phải thắng baseline** trong benchmark, nếu không thì gỡ (RUL-54).
 7. Tham khảo đã xem (chỉ đọc mô tả, **không** sao chép mã): GitHub `Segzman/traffic-sim` (IDM·MOBIL·SFM), `TANCP1995/SUMO-MP` (max-pressure), CityFlow; bài báo: Treiber 2000, Varaiya 2013, Helbing–Molnár 1995, Zhang 2019 (CityFlow), Lopez 2018 (SUMO), Ben-Akiva–Lerman 1985, Bates 2010, Ross 2011 (DAgger).
+8. **Hiệu chỉnh gió (2026-12-21)**: bản đầu quá mong manh (bão 30 m/s phá ~96 % nhà, mọi cây). Hiện: kính m_w = 38 m/s, mái 40/52/48/56/42 (dân cư/chung cư/thương mại/văn phòng/khác), sập 62–85, cây Vc = 30 + 16u, preset `typhoon` gió 27 m/s, `compound` 25 m/s. Kết quả quét (`tools/wind_sweep.ts`, gió TB → giật đỉnh → % cây đổ / DS2+): 22→30,0 m/s: 0 % / 31 %; 25→34,0: 6,5 % / 47 %; 27→36,7: 21 % / 59 %; 30→40,6: 45 % / 73 %. **Nhãn U** (hình dạng đường mong manh kiểu HAZUS/Eurocode, không hiệu chuẩn cho nhà Hà Nội) — đừng trình bày như dự báo.
 
 ## 6. Chạy & kiểm
 
 ```bash
 cd frontend/web
-npx tsc -p tsconfig.app.json --noEmit      # kiểu
-npx tsx tools/live_bench.ts                # (M2+) chạy headless
-npx vite build                             # 2 trang: main + city (vite.config.ts đã khai báo 2 input)
+# kiểu + build
+../../node_modules/.bin/tsc -p tsconfig.app.json --noEmit
+../../node_modules/.bin/tsc -p tsconfig.node.json --noEmit
+../../node_modules/.bin/vite build                      # 3 trang: main, city (/hanoi3d), live (/hanoi-live)
+../../node_modules/.bin/vite --host 127.0.0.1 --port 5199   # dev: http://127.0.0.1:5199/live.html  (?debug => window.__liveApp)
+
+# kiểm thử headless (mỗi lệnh in "N tests passed")
+../../node_modules/.bin/tsx tools/env_test.ts           # bảo toàn khối lượng lũ
+../../node_modules/.bin/tsx tools/storm_test.ts         # bão 40 phút + 3 h sau bão
+../../node_modules/.bin/tsx tools/live_bench.ts         # thành phố yên bình, tốc độ
+../../node_modules/.bin/tsx tools/scn_test.ts           # 12 test kịch bản
+../../node_modules/.bin/tsx tools/ai_test.ts            # 10 test cầu nối AI (kể cả proxy giả)
+../../node_modules/.bin/tsx tools/nn_test.ts            # 8 test mạng nơ-ron
+../../node_modules/.bin/tsx tools/wind_sweep.ts 22 25 27 30   # quét hư hại theo gió (công cụ hiệu chỉnh)
+
+# mạng nơ-ron: chỉnh teacher bằng CEM (mỗi vòng ~5-8 phút, 2 tiến trình) rồi chưng cất
+../../node_modules/.bin/tsx tools/nn_tune.ts --init tools/out/theta_best.json --iters 1 --pop 8 --procs 2
+../../node_modules/.bin/tsx tools/nn_job.ts '{"mode":"teacher","scripts":["calm_pm"],"scale":0.9,"seed":11}'
+../../node_modules/.bin/tsx tools/nn_eval.ts --weights public/city/orchestrator_weights.json
+../../node_modules/.bin/tsx tools/nn_parity.ts          # TS <-> Python MLP (sai khác ~1e-16)
+
+# proxy giữ khóa API (khóa chỉ nằm ở biến môi trường của proxy, không bao giờ vào trình duyệt/git)
+AI_KIND=openai AI_API_KEY=... AI_UPSTREAM_URL=https://api.openai.com/v1 AI_MODEL=... node scripts/ai-proxy.mjs   # 127.0.0.1:8787
+
 # Python
 cd ../../simulation-core && python3 -m pytest tests -q -p no:cacheprovider
+python3 neural_orchestrator.py train --help
 ```
+
+Lưu ý vận hành: **không sửa file lõi mô phỏng khi tuner đang chạy** (mỗi `nn_job` là một tiến trình mới đọc lại mã). Sandbox có thể khởi động lại giữa chừng — tiến trình nền bị mất, tệp vẫn còn; tuner có `--init` để chạy tiếp từ `tools/out/theta_best.json`. Phông Google bị chặn trong sandbox (chỉ là lỗi console vô hại khi test headless).
 
 ## 7. Nhật ký phiên
 
@@ -92,3 +117,7 @@ cd ../../simulation-core && python3 -m pytest tests -q -p no:cacheprovider
 - Kết quả `tools/storm_test.ts` (mưa 110 mm/h + gió 26 m/s + tràn sông 250 m3/s trong 40 phút): trước bão 880 nhà DS0; sau: 18/130/389/333/10 (DS0–4), 71 % kính vỡ, 46 % mái mất, 1379 cây đổ, 2679 vật dụng ngã, ngập tối đa 1,7 m, 147 tuyến bị chặn → sau 3 h còn 100 tuyến (đội dọn). Calm city: 1,63 ms/bước (306× thời gian thực).
 - **Việc kế tiếp:** (1) vẽ 3D: `render/LiveLayer.ts` (instanced xe máy/ô tô/người/tàu/cây/biển/rác), cập nhật hình học tòa nhà theo hư hại, mặt đất (nước/bùn), móc `CityScene.setLive()`; (2) M4 mạng nơ-ron; (3) M5 kịch bản; (4) M6 UI + AI; (5) M7–M8 kiểm thử + báo cáo.
 - Ghi chú vận hành: `PARAM_SPECS` cần thêm các tham số mới nếu muốn chỉnh (`world.cleanupCrews` max 10). Push GitHub chờ quyền ghi (đã gửi bundle `hanoi-live-city.bundle` cho người dùng ở phiên B).
+- 2026-12-19…21 (phiên C, nhiều cửa sổ 5 giờ): **M3 dựng hình** (`render/LiveRenderer.ts`, shader hư hại nhà qua DataTexture, mặt đất + nước lũ, instanced xe/người/metro/cây/đồ đường phố/rác, khí quyển + sét + đêm; mất điện làm tối đèn). **M4** `nn/{specs,mlp,features,teacher,orchestrator,scenarios,episode}.ts` (MLP 16→32→16→8, 8 núm điều khiển, lá chắn an toàn tĩnh, ra quyết định mỗi 15 s mô phỏng; chế độ off/teacher/nn; gợi ý AI trộn trọng số ≤ 0,8 và hết hạn; DAgger) + `simulation-core/neural_orchestrator.py` (huấn luyện numpy Adam, định dạng `hanoi-orchestrator-weights/1`, khớp TS 1e-16). **Cầu nối AI** `ai/*`: OpenAI-tương thích, Anthropic, proxy giữ khóa `scripts/ai-proxy.mjs`, `LocalHeuristicProvider` (dán nhãn "không phải LLM"); đầu ra LLM → trích JSON chặt → `validateDirective` (kẹp biên, ≤12 tham số, ≤40 sự kiện) → người xác nhận → gợi ý cho NN + lá chắn. **M5** `events/*`: 14 loại sự kiện đăng ký qua `registerEvent`, `parseEvent` (kẹp biên, bí danh khóa kiểu replay, cảnh báo khóa lạ), đóng góp cộng hợp thành rồi `commit()` một lần/bước, 11 preset, kết quả có chuỗi 10 s, ảnh chụp trước/sau, đỉnh, hồi phục, bảng so sánh 22 dòng. **M6** `app/LiveApp.ts` + `components/hanoiLive/*` + trang `/hanoi-live` (6 tab: Thành phố, Thông số, Kịch bản, AI & NN, Kết quả, Giám sát hẹp; bảng giám sát thời gian thực 7 nhóm bên phải).
+- 2026-12-21: CEM tuner hội tụ (điểm trung bình +0,050 so với "off": calm_pm +0,039, rain_heavy +0,080, typhoon +0,048, storm_night +0,034; **J(off) và mọi con số này là theo mô hình tổng hợp, nhãn U**). Theta tốt nhất đã đặt làm `DEFAULT_THETA` (lưu ý `metroRain` ≈ −0,14: tuner chọn không khuyến khích metro khi mưa vì ga ngầm ngập). Hiệu chỉnh lại gió (§5.8). Đang chạy 1 vòng CEM bổ sung trên vật lý mới (`tools/out/tune_stdout3.log`).
+- **Việc kế tiếp:** (1) đọc `tune_stdout3.log`, cập nhật `DEFAULT_THETA` nếu theta tốt hơn; (2) thu dữ liệu BC bằng `nn_job` (teacher + DAgger), huấn luyện, ghi `public/city/orchestrator_weights.json`, `nn_eval` trên seed/scale giữ ngoài (0,8 và 1,0) — **báo trung thực**: nếu NN không thắng "off" thì gắn nhãn thử nghiệm; (3) M7 chạy lại toàn bộ kiểm thử + ảnh chụp Playwright; (4) M8 báo cáo MD + HTML (sơ đồ mermaid bằng `mmdc`) + zip, gửi cả 3 tệp ở 100 %.
+- **Push GitHub:** vẫn 403 (ứng dụng Claude GitHub chưa có quyền ghi vào `noname254014/simulation`). Tạo bundle mới: `git bundle create out.bundle 926c3e2..feat/hanoi-live-city`.

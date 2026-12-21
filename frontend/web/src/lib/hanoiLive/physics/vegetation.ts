@@ -3,7 +3,7 @@
  *
  * Placement: both sides of the road every 100/treeDensity m (jittered), 2.6 m beyond the pavement edge, outside building footprints
  * (porosity test on the grid) and away from junctions.  Each tree has height, crown radius, a critical 10-m gust speed
- *   Vc = 28 + 14 u  (u ~ U(0,1)) x treeResilience x (1 - 0.25 soilWetness) x (1 - 0.25 [flooded > 0.2 m])
+ *   Vc = 30 + 16 u  (u ~ U(0,1)) x treeResilience x (1 - 0.25 soilWetness) x (1 - 0.25 [flooded > 0.2 m])
  * (soil saturation weakens the root anchorage; windthrow models in the spirit of the critical-wind-speed approach of Gardiner et al. 2000,
  * Forestry 73 / ForestGALES, label U).  State machine:  stress r = V / Vc;  r > 0.6 sheds branches;  r > 0.95 leans progressively
  * (dlean/dt = (r - 0.9) / 6 s) and falls at lean = 1: a fallen tree becomes an obstacle vehicle on its link (blocks the lanes it lies
@@ -76,7 +76,7 @@ export class Vegetation {
           const c = this.grid.cellOf(x, y);
           if (c < 0 || this.terrain.phi[c]! < 0.55 || this.terrain.water[c]) continue;
           this.trees.push({
-            x, y, h: this.rng.range(6, 17), crown: this.rng.range(2, 4.8), vc: 28 + 14 * this.rng.next(), lean: 0, fall: 0, state: 0, branch: 0, link: l.idx, s, side, cell: c,
+            x, y, h: this.rng.range(6, 17), crown: this.rng.range(2, 4.8), vc: 30 + 16 * this.rng.next(), lean: 0, fall: 0, state: 0, branch: 0, link: l.idx, s, side, cell: c,
             obstacle: null, fellAt: -1, species: this.rng.chance(0.12) ? 1 : this.rng.chance(0.15) ? 2 : 0,
           });
         }

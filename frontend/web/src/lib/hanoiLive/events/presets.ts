@@ -19,8 +19,8 @@ export const PRESETS: ScenarioDef[] = [
     { type: "rain", t0_s: 300, duration_s: 4200, total_mm: 200, label: "Mưa lớn" },
     { type: "ped", t0_s: 300, t1_s: 5400, activity: 0.5 },
   ]),
-  mk("typhoon", "Bão + mất điện + cây đổ", "Mưa 220 mm, gió 30 m/s: kính vỡ, mái bay, cây và biển quảng cáo đổ, mất điện làm đèn thành đèn nhường đường, bơm dừng.", 5400, [
-    { type: "wind", t0_s: 300, t1_s: 5400, speed_mps: 30 },
+  mk("typhoon", "Bão + mất điện + cây đổ", "Mưa 220 mm, gió 27 m/s: kính vỡ, mái bay, cây và biển quảng cáo đổ, mất điện làm đèn thành đèn nhường đường, bơm dừng.", 5400, [
+    { type: "wind", t0_s: 300, t1_s: 5400, speed_mps: 27 },
     { type: "rain", t0_s: 300, duration_s: 4500, total_mm: 220, label: "Mưa bão" },
     { type: "trees", t0_s: 900, t1_s: 4200, prob: 0.04, label: "Cây đổ" },
     { type: "blackout", t0_s: 1200, t1_s: 4200, t_ups_s: 300, label: "Mất điện diện rộng", signals: true, pumps: true, metro: true, fraction: 1 },
@@ -41,7 +41,7 @@ export const PRESETS: ScenarioDef[] = [
     { type: "surge", t0_s: 900, t1_s: 2700, factor: 3, metro_factor: 2, target: "centre", label: "Sự kiện lớn" },
   ]),
   mk("compound", "Thảm họa kép", "Bão + lũ sông + cây đổ + mất điện + đóng đường + nhu cầu tăng: các sự kiện chồng lên nhau.", 6000, [
-    { type: "wind", t0_s: 300, t1_s: 5400, speed_mps: 28 },
+    { type: "wind", t0_s: 300, t1_s: 5400, speed_mps: 25 },
     { type: "rain", t0_s: 300, duration_s: 4500, total_mm: 260 },
     { type: "river_overflow", t0_s: 1200, t1_s: 5000, q_m3_s: 80, ramp_s: 900 },
     { type: "trees", t0_s: 900, t1_s: 4200, prob: 0.03 },
