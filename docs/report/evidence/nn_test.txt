@@ -1,0 +1,11 @@
+$ tsx tools/nn_test.ts
+ok  toU/fromU round trip and NaN guard
+ok  shield: ranges, rate limit, floors
+ok  shield: blackout freezes the signal knobs, clear weather forbids restrictions
+ok  MLP: deterministic, finite, in (0,1), rejects bad files
+ok  teacher: calm -> near neutral, storm -> restrictive
+ok  features: finite, bounded, same engine state -> same vector
+ok  orchestrator: off = neutral, teacher acts every 15 s, hints blend then expire
+ok  orchestrator: loads trained weights and the network drives the engine
+8 tests passed
+[exit code 0]

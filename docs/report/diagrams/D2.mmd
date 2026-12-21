@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  participant R as LiveRenderer
+  participant S as ScenarioRunner.step
+  participant O as NeuralOrchestrator.step
+  participant E as LiveEngine.step
+  participant V as Environment.step
+  participant A as Agents / Traffic / Metro
+  participant M as LiveApp.monitor
+  R->>S: beforeStep[0]
+  Note over S: các sự kiện đang chạy đóng góp vào Contribution (cộng/nhân/max/min), commit() một lần
+  S-->>E: engine.scn (demandMult, metroUtil, attractors, capMul, power) + thời tiết mục tiêu
+  R->>O: beforeStep[1]
+  Note over O: mỗi 15 s mô phỏng: 16 đặc trưng → chính sách → trộn gợi ý AI → lá chắn → setControl
+  R->>E: step(0.5)
+  E->>V: environment.step (thời tiết → lũ → công trình, cây, đồ vật, rác, mặt đất)
+  E->>E: env.rain/wind, speedMul[l] = speedFactor × ướt × surface × capMul[l]
+  E->>A: signals.update → agents.step → traffic.step → metro.step
+  E->>E: mỗi 2 s floodMetro (ga ngầm đóng khi sâu hơn 0,15 m)
+  R->>M: afterStep: mỗi 5 s mô phỏng lấy một SeriesPoint (tối đa 360)

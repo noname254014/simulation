@@ -89,7 +89,7 @@ def s2_requirements(doc: Doc, ctx: dict) -> None:
             ["8", "Chuyên nghiệp, học thuật, thuật toán, nghiên cứu, mở rộng được", "Trích dẫn tài liệu trong từng mô-đun; plugin sự kiện; `registerEvent`; hướng dẫn §12", "—", "xong"],
             ["9", "Tạo tệp để các phiên sau làm tiếp", "`docs/HANDOFF_LIVE_CITY.md`, pipeline có thể chạy lại", "—", "xong"],
             ["10", "100 % → zip + 1 HTML + 1 MD báo cáo chi tiết", "`scripts/report/*` (báo cáo này)", "—", "xong khi bạn đọc dòng này"],
-            ["11", "Đẩy lên GitHub `noname254014/simulation`, nhánh mới", "nhánh `feat/hanoi-live-city` (git cục bộ)", "—", "**chưa đẩy được**: ứng dụng Claude GitHub chưa có quyền ghi (403); có bundle git để bạn đẩy tay"],
+            ["11", "Đẩy lên GitHub `noname254014/simulation`, nhánh mới", "nhánh `feat/hanoi-live-city` (git cục bộ)", "—", "xong: nhánh `feat/hanoi-live-city` đã được đẩy lên `noname254014/simulation` (xem §11); gói zip còn kèm bundle git dự phòng"],
             ["12", "(giai đoạn trước) Thành phố Hà Nội 1:1 vẽ lại từ bản đồ thật", "`city.json` hiện **tổng hợp**; bộ nạp `CityBundle` nhận dữ liệu thật cùng lược đồ", "—", "**chưa**: sandbox không truy cập được nguồn bản đồ; cách thay dữ liệu thật ở §12"],
         ],
     )
@@ -224,11 +224,38 @@ def s6_nn(doc: Doc, ctx: dict) -> None:
         doc.table(["Chế độ", "Số episode", "$J$ trung bình", "$\\Delta J$ so với off", "Thắng off"], [[m, str(v["n"]), f"{v['meanJ']:.4f}", f"{v['meanDeltaVsOff']:+.4f}", f"{v['winsVsOff']}/{v['n']}"] for m, v in sm.items()])
         scripts = sorted({k for v in sm.values() for k in v["perScriptDelta"]})
         doc.table(["Kịch bản"] + [f"$\\Delta J$ {m}" for m in sm if m != "off"], [[f"`{s}`"] + [f"{sm[m]['perScriptDelta'].get(s, float('nan')):+.4f}" for m in sm if m != "off"] for s in scripts])
+        import math
+        rows = ev["rows"]
+
+        def paired(a: str, b: str) -> list[float]:
+            out = []
+            for r in rows:
+                if r["mode"] != a:
+                    continue
+                q = next((x for x in rows if x["mode"] == b and x["script"] == r["script"] and x["scale"] == r["scale"] and x["seed"] == r["seed"]), None)
+                if q:
+                    out.append(r["J"] - q["J"])
+            return out
+
+        def mse(v: list[float]) -> tuple[float, float]:
+            m = sum(v) / len(v)
+            sd = math.sqrt(sum((x - m) ** 2 for x in v) / max(1, len(v) - 1))
+            return m, sd / math.sqrt(len(v))
+
+        pr = []
+        for a, b, lab in (("teacher", "off", "teacher − off"), ("nn", "off", "nn − off"), ("nn", "teacher", "nn − teacher")):
+            v = paired(a, b)
+            if v:
+                m, se = mse(v)
+                pr.append([lab, str(len(v)), f"{m:+.4f}", f"{se:.4f}", f"{m / se:+.2f}" if se > 0 else "—", f"{sum(1 for x in v if x > 0)}/{len(v)}"])
+        doc.p("So sánh ghép cặp (cùng kịch bản, tỉ lệ, seed). Sai số chuẩn SE = độ lệch chuẩn / √n; $t$ = trung bình / SE. Với n nhỏ (22 episode, 2 seed) đây chỉ là chỉ báo, không phải kiểm định đủ mạnh.")
+        doc.table(["Cặp", "n", "Chênh $J$ trung bình", "SE", "$t$", "Số episode lớn hơn"], pr)
         nn = sm.get("nn"); te = sm.get("teacher")
         if nn and te:
             if nn["meanDeltaVsOff"] > 0 and nn["winsVsOff"] > nn["n"] / 2:
                 verdict = (f"Trên tập giữ ngoài, mạng nơ-ron **thắng 'off'** (ΔJ = {nn['meanDeltaVsOff']:+.4f}, {nn['winsVsOff']}/{nn['n']} episode) và đạt {100 * nn['meanDeltaVsOff'] / te['meanDeltaVsOff']:.0f} % lợi ích của teacher "
-                           f"(ΔJ = {te['meanDeltaVsOff']:+.4f}). Điều này nghĩa là mạng sao chép/làm mượt được luật teacher; **không** nghĩa là nó tốt hơn một bộ điều khiển thật hay khám phá ra vật lý mới.")
+                           f"(ΔJ = {te['meanDeltaVsOff']:+.4f}). Điều này nghĩa là mạng sao chép/làm mượt được luật teacher; **không** nghĩa là nó tốt hơn một bộ điều khiển thật hay khám phá ra vật lý mới. "
+                           "Chênh lệch nn − teacher nằm trong nhiễu (xem SE ở bảng trên) nên không kết luận nn *giỏi hơn* teacher; nó chỉ làm mượt luật teacher, và teacher thua 'off' ở một số episode `typhoon` tỉ lệ 1,0.")
                 doc.note("honest", verdict)
             else:
                 doc.note("honest", f"Trên tập giữ ngoài mạng nơ-ron **KHÔNG thắng baseline 'off'** (ΔJ = {nn['meanDeltaVsOff']:+.4f}, {nn['winsVsOff']}/{nn['n']}). Vì vậy giao diện gắn nhãn chế độ NN là **thử nghiệm**; nên dùng chế độ 'teacher' hoặc 'off'.")
@@ -335,7 +362,8 @@ def s11_limits(doc: Doc, ctx: dict) -> None:
         "**AI ngoài cần khóa của bạn**; không có khóa thì chỉ có bộ cục bộ, được dán nhãn rõ 'không phải LLM'. Chưa kiểm thử với API thật (không có khóa trong sandbox) — chỉ kiểm thử với máy chủ giả.",
         "**Chưa kiểm thử trên GPU thật**: dựng hình được kiểm bằng Chromium headless (WebGL phần mềm); hiệu năng thực tế trên máy bạn có thể khác.",
         "**Không phải công cụ dự báo hay hỗ trợ ra quyết định thật**: không dùng kết quả để đánh giá rủi ro cho công trình hay khu dân cư thực.",
-        "**GitHub**: chưa đẩy được lên `noname254014/simulation` (403 — ứng dụng Claude GitHub chưa có quyền ghi). Nhánh `feat/hanoi-live-city` có trong git cục bộ và trong gói zip kèm bundle.",
+        "**Giao thông — bộ đếm chồng lấn**: `tools/traffic_smoke.ts` đếm số *cặp-bước (0,5 s)* mà hai xe liền kề chồng lấn ngang > 0,15 m và chồng lấn dọc > 0,3 m (cộng dồn, không phải số vụ va chạm; bài test chỉ khẳng định không có NaN, không khẳng định bằng 0). Trong lần chạy 900 s, 500 xe: ≈ 860 cặp-bước (cỡ $10^{-3}$ số xe-bước), khoảng 87 % là xe máy–xe máy (len lách cạnh nhau), gần một nửa số vị trí ở đầu/cuối tuyến (nút giao); loại trừ xe mới sinh < 20 s gần như không đổi con số nên không phải do sinh xe chồng vị trí. Đây là một sai khác mô hình so với IDM thuần (không có va chạm), chưa được xử lý.",
+        "**GitHub**: ở các phiên đầu việc đẩy bị từ chối (403); đến 2026-12-21 nhánh `feat/hanoi-live-city` đã được đẩy thành công lên `noname254014/simulation` và được đẩy lại cùng gói cuối (xem `git log` để biết commit mới nhất). Gói zip kèm thêm một bundle git để dựng lại nhánh nếu cần.",
     ])
 
 

@@ -1,0 +1,13 @@
+$ /home/claude/simulation/node_modules/.bin/tsx tools/ai_test.ts
+ok  extractJson: fences, chatter, nested braces in strings
+ok  parseReply: clamps, caps weight, drops unknown keys / params / bad events
+ok  parseReply: plain text / malformed -> no directive, text only; size limits
+ok  redact hides keys
+ok  prompt: schema listed, city data fenced, snapshot JSON-serialisable and small
+ok  local heuristic + bridge: end-to-end, labelled not-an-LLM
+ok  bridge: provider failure -> ok=false, no key in the message, retry only on 5xx / network
+ok  OpenAI-compatible provider: request shape + Bearer, reply parsed
+ok  Anthropic provider: x-api-key, version and browser-access headers, reply parsed
+ok  proxy: key stays server-side, CORS allow-list, validation, upstream errors hide details
+10 tests passed
+[exit code 0]

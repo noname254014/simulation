@@ -1,0 +1,31 @@
+$ /home/claude/simulation/node_modules/.bin/tsx tools/storm_test.ts
+--- calm city (t=20 min)
+  weather: rain 0 mm/h (cum 0 mm), wind 2 m/s (peak 4)
+  flood: max 0.00 m, inundated 0.00 km2, passable roads 100 %, drain clog 0.0 %
+  buildings DS0-4: 880/0/0/0/0 | windows broken 0.0 % roofs lost 0.0 % collapsed 0 flooded>0.4m 0
+  trees standing/leaning/fallen/cleared: 2262/0/0/0 | furniture fallen 0/4202 (billboards 0, lamps 0)
+  debris air/float/lodged/ground: 0/0/0/700 | mud 0.00 km2, damaged road 0.0 km | roads flooded 0, blocked 0
+  traffic: veh 139 v=29 km/h stalled 0 abandoned 0 | peds out 584 shelter 0 stranded 0 | trips 848
+--- typhoon + river overflow (40 min) (t=60 min)
+  weather: rain 110 mm/h (cum 72 mm), wind 28 m/s (peak 38)
+  flood: max 1.73 m, inundated 2.09 km2, passable roads 72 %, drain clog 2.0 %
+  buildings DS0-4: 67/283/340/186/4 | windows broken 48.5 % roofs lost 32.8 % collapsed 6 flooded>0.4m 97
+  trees standing/leaning/fallen/cleared: 1161/136/965/0 | furniture fallen 2669/4202 (billboards 59, lamps 507)
+  debris air/float/lodged/ground: 17/396/3128/286 | mud 0.00 km2, damaged road 2.2 km | roads flooded 60, blocked 145
+  traffic: veh 1 v=0 km/h stalled 0 abandoned 0 | peds out 1814 shelter 1756 stranded 7 | trips 1049
+--- 1 h after the storm (t=120 min)
+  weather: rain 0 mm/h (cum 73 mm), wind 3 m/s (peak 38)
+  flood: max 1.83 m, inundated 1.80 km2, passable roads 70 %, drain clog 0.5 %
+  buildings DS0-4: 63/263/340/203/11 | windows broken 48.5 % roofs lost 32.8 % collapsed 6 flooded>0.4m 124
+  trees standing/leaning/fallen/cleared: 1294/0/820/148 | furniture fallen 2669/4202 (billboards 59, lamps 507)
+  debris air/float/lodged/ground: 0/101/1365/348 | mud 0.30 km2, damaged road 17.7 km | roads flooded 63, blocked 127
+  traffic: veh 12 v=4 km/h stalled 8 abandoned 0 | peds out 1048 shelter 0 stranded 6 | trips 6387
+--- 3 h after the storm (t=240 min)
+  weather: rain 0 mm/h (cum 73 mm), wind 3 m/s (peak 38)
+  flood: max 1.73 m, inundated 1.40 km2, passable roads 80 %, drain clog 0.5 %
+  buildings DS0-4: 63/263/340/203/11 | windows broken 48.5 % roofs lost 32.8 % collapsed 6 flooded>0.4m 124
+  trees standing/leaning/fallen/cleared: 1294/0/520/448 | furniture fallen 2669/4202 (billboards 59, lamps 507)
+  debris air/float/lodged/ground: 0/83/1072/648 | mud 1.33 km2, damaged road 22.8 km | roads flooded 42, blocked 78
+  traffic: veh 125 v=6 km/h stalled 36 abandoned 0 | peds out 1060 shelter 0 stranded 81 | trips 15112
+wall 91.5 s for 4.0 h simulated
+[exit code 0]

@@ -1,0 +1,15 @@
+$ /home/claude/simulation/node_modules/.bin/tsx tools/scn_test.ts
+ok  registry: 14 event types, all with schema, prompt description lists them  (1 ms)
+ok  parseEvent: clamps, aliases (replay keys, minutes), selects, unknown keys, hostile input  (1 ms)
+ok  presets: all validate; typhoon uses the recalibrated wind (27 m/s mean, label U)  (0 ms)
+ok  determinism: a baseline scenario leaves the calm city bit-identical  (1243 ms)
+ok  rain + river: weather target follows the envelope, overflow ramps, water appears; sum of overlapping rains  (1849 ms)
+ok  blackout: signals dark, pumps off, lamps off during; everything restored afterwards  (304 ms)
+ok  closure: links closed / slowed during, reopened after; accident obstacles appear and are cleared  (265 ms)
+ok  trees + fire: trees fall, the burning building is damaged for good, roads around it close, then reopen  (479 ms)
+ok  metro event: line suspended / reduced, extra stations held closed, released after  (268 ms)
+ok  surge: destination choice shifts towards the attractor; ped activity changes departures  (5841 ms)
+ok  abort: stop() restores every input and still produces a result with before/after, peaks, summary, comparison  (303 ms)
+ok  restart: a finished runner can run another scenario; AI-style events (minutes) work end to end  (809 ms)
+12 tests passed
+[exit code 0]

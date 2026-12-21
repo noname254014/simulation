@@ -1,0 +1,47 @@
+flowchart LR
+  subgraph S_core["core"]
+    rng["rng"]
+    params["params"]
+    world["world"]
+    routing["routing"]
+    signals["signals"]
+    traffic["traffic"]
+    pedestrians["pedestrians"]
+    metro["metro"]
+    agents["agents"]
+    kpi["kpi"]
+    engine["engine"]
+  end
+  subgraph S_environment["environment"]
+    environment_environment["environment"]
+    environment_flood["flood"]
+    environment_terrain["terrain"]
+    environment_weather["weather"]
+  end
+  subgraph S_physics["physics"]
+    physics_debris["debris"]
+    physics_furniture["furniture"]
+    physics_structures["structures"]
+    physics_surface["surface"]
+    physics_vegetation["vegetation"]
+  end
+  agents --> pedestrians
+  engine --> agents
+  engine --> environment_environment
+  engine --> kpi
+  engine --> metro
+  engine --> params
+  engine --> rng
+  engine --> routing
+  engine --> signals
+  engine --> traffic
+  engine --> world
+  environment_environment --> environment_flood
+  environment_environment --> environment_terrain
+  environment_environment --> environment_weather
+  environment_environment --> physics_debris
+  environment_environment --> physics_furniture
+  environment_environment --> physics_structures
+  environment_environment --> physics_surface
+  environment_environment --> physics_vegetation
+  traffic --> signals

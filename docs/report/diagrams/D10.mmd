@@ -1,0 +1,48 @@
+flowchart LR
+  core["core"]
+  environment["environment"]
+  physics["physics"]
+  render["render"]
+  nn["nn"]
+  ai["ai"]
+  events["events"]
+  app["app"]
+  ui["ui (React)"]
+  tools["tools"]
+  replay["replay (hanoiCity)"]
+  python["python"]
+  ai -->|4| core
+  ai -->|2| events
+  ai -->|3| nn
+  app -->|8| ai
+  app -->|3| core
+  app -->|1| events
+  app -->|2| nn
+  app -->|1| render
+  app -->|2| replay
+  core -->|1| environment
+  core -->|2| events
+  core -->|3| replay
+  environment -->|8| core
+  environment -->|5| physics
+  events -->|9| core
+  events -->|1| environment
+  nn -->|9| core
+  nn -->|1| replay
+  physics -->|17| core
+  physics -->|8| environment
+  render -->|5| core
+  render -->|2| environment
+  render -->|6| physics
+  render -->|5| replay
+  tools -->|8| ai
+  tools -->|26| core
+  tools -->|2| environment
+  tools -->|3| events
+  tools -->|21| nn
+  tools -->|10| replay
+  ui -->|7| app
+  ui -->|1| core
+  ui -->|2| events
+  ui -->|2| nn
+  ui -->|2| replay

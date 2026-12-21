@@ -1,0 +1,20 @@
+stateDiagram-v2
+  [*] --> Dwelling
+  Dwelling: Ở trong nhà (vô hình)
+  Dwelling --> Departing: hết thời gian ở ~ Exp(meanDwell / rate(giờ))
+  Dwelling --> Dwelling: bão → ở nhà (stay-home), trì hoãn 60–180 s
+  Departing --> ChooseDest: qua bộ lọc demandThrottle và scnDemand
+  ChooseDest: Chọn đích — 40 nhà lấy mẫu theo trọng số, gravity w·exp(−d/1200), Gumbel-max
+  ChooseDest --> ChooseMode
+  ChooseMode: Chọn phương thức — MNL V = ASC + β·T + phạt mưa + metroBias
+  ChooseMode --> Walk: đi bộ
+  ChooseMode --> Drive: xe máy / ô tô (A* routeDrive)
+  ChooseMode --> Platform: đi bộ → metro → đi bộ
+  Walk --> Arrived: vỉa hè, chờ đèn, băng qua
+  Drive --> Arrived: IDM, dừng đèn đỏ, nhường
+  Platform --> Riding: lên tàu khi tàu dừng (sức chứa)
+  Riding --> Walk: xuống ga đích
+  Walk --> Shelter: mưa to / gió → trú (shelterBoost)
+  Shelter --> Walk
+  Drive --> Abandoned: kẹt hơn 900 s
+  Arrived --> Dwelling

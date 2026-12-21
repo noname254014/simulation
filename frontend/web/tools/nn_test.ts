@@ -8,7 +8,7 @@ import { extractFeatures } from "../src/lib/hanoiLive/nn/features";
 import { Mlp } from "../src/lib/hanoiLive/nn/mlp";
 import { NeuralOrchestrator, shield } from "../src/lib/hanoiLive/nn/orchestrator";
 import { CONTROL_SPECS, N_FEATURES, N_OUTPUTS, fromU, toU } from "../src/lib/hanoiLive/nn/specs";
-import { teacherControl } from "../src/lib/hanoiLive/nn/teacher";
+import { DEFAULT_THETA, teacherControl } from "../src/lib/hanoiLive/nn/teacher";
 import { DEFAULT_PARAMS, cloneParams } from "../src/lib/hanoiLive/params";
 import { Rng } from "../src/lib/hanoiLive/rng";
 
@@ -77,7 +77,13 @@ t("teacher: calm -> near neutral, storm -> restrictive", () => {
   storm[2] = 1;
   storm[3] = 0.8;
   const c1 = teacherControl(storm);
-  assert.ok(c1.demandThrottle < c0.demandThrottle && c1.riskAversion > 1 && c1.shelterBoost > 1 && c1.metroBias > 0.3);
+  assert.ok(c1.demandThrottle < c0.demandThrottle && c1.riskAversion > 1 && c1.shelterBoost > 1);
+  // metroBias in rain follows the sign of the CEM-tuned theta.metroRain (negative on the synthetic city: wet underground stations) ...
+  assert.ok(Math.sign(c1.metroBias - c0.metroBias) === Math.sign(DEFAULT_THETA.metroRain));
+  // ... and blocked roads always push people towards the metro
+  const blocked = new Float64Array(calm);
+  blocked[8] = 0.3;
+  assert.ok(teacherControl(blocked).metroBias > c0.metroBias);
 });
 
 const bundle = JSON.parse(readFileSync(resolve(import.meta.dirname, "../public/city/city.json"), "utf8")) as CityBundle;
