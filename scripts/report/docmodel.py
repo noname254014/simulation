@@ -166,7 +166,7 @@ details{margin:6px 0}details>summary{cursor:pointer;color:var(--acc);font-size:1
 .note{border-left:4px solid var(--acc);background:var(--panel);padding:8px 14px;margin:12px 0;border-radius:0 8px 8px 0}.note.warn{border-color:var(--warn)}.note.honest{border-color:var(--hon)}
 .note b.lbl{margin-right:6px}
 figure.dg{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:18px 0;padding:12px;overflow:auto}
-figure.dg svg{max-width:100%;height:auto;display:block;margin:0 auto}figure.dg figcaption{font-size:13px;color:#444;margin-top:8px}
+figure.dg svg{max-width:100%;height:auto;display:block;margin:0 auto}figure.dg figcaption{font-size:13px;color:#444;margin-top:8px}figure.dg{cursor:zoom-in}figure.dg.zoom{cursor:zoom-out}figure.dg.zoom svg{max-width:none;width:auto}
 figure.shot{margin:16px 0}figure.shot img{max-width:100%;border:1px solid var(--line);border-radius:8px}figure.shot figcaption{font-size:13px;color:var(--mute)}
 .math{overflow:auto;margin:10px 0;padding:6px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
 .sym{border-top:1px dashed var(--line);margin-top:10px;padding-top:4px}
@@ -207,7 +207,7 @@ def render_html(doc: Doc, diagrams: dict[str, tuple[str, str, str]], svgs: dict[
             title, caption, _src = diagrams[n[1]]
             svg = svgs.get(n[1], "")
             fb = f'<pre>{_html.escape(diagrams[n[1]][2])}</pre>' if not svg else svg
-            body.append(f'<figure class="dg" id="{n[1].lower()}"><b>{n[1]} — {_html.escape(title)}</b>{fb}<figcaption>{_inline(caption)}</figcaption></figure>')
+            body.append(f'<figure class="dg" id="{n[1].lower()}"><b>{n[1]} — {_html.escape(title)}</b>{fb}<figcaption>{_inline(caption)} <em>(bấm vào hình để phóng to / thu nhỏ)</em></figcaption></figure>')
         elif k == "note":
             label = {"info": "Ghi chú", "warn": "Lưu ý", "honest": "Trung thực"}[n[1]]
             body.append(f'<div class="note {n[1]}"><b class="lbl">{label}.</b>{_inline(n[2])}</div>')
@@ -224,8 +224,9 @@ def render_html(doc: Doc, diagrams: dict[str, tuple[str, str, str]], svgs: dict[
     dark = HtmlFormatter(style="monokai").get_style_defs(".hl")
     css = CSS + light + "\n@media (prefers-color-scheme:dark){" + dark + ".hl{background:var(--code)}}\n"
     script = """
+document.querySelectorAll('figure.dg').forEach(f=>f.addEventListener('click',()=>f.classList.toggle('zoom')));
 const q=document.getElementById('q');q.addEventListener('input',()=>{const v=q.value.trim().toLowerCase();document.querySelectorAll('nav.side a').forEach(a=>{a.style.display=!v||a.dataset.t.includes(v)?'':'none'})});
-document.addEventListener('DOMContentLoaded',()=>{if(window.renderMathInElement)renderMathInElement(document.body,{delimiters:[{left:'\\\\[',right:'\\\\]',display:true}],throwOnError:false})});
+document.addEventListener('DOMContentLoaded',()=>{if(window.renderMathInElement)renderMathInElement(document.body,{delimiters:[{left:'\\\\[',right:'\\\\]',display:true},{left:'$',right:'$',display:false}],throwOnError:false})});
 """
     return (
         '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'

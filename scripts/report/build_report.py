@@ -55,7 +55,7 @@ def render_diagrams(out: Path, diagrams: dict[str, tuple[str, str, str]], enable
         s = svg.read_text(encoding="utf8")
         s = re.sub(r"<\?xml[^>]*\?>", "", s)
         # unique ids per diagram so that several inline SVGs do not clash
-        s = s.replace('id="my-svg"', f'id="svg-{i}"').replace("#my-svg", f"#svg-{i}")
+        s = s.replace("my-svg", f"svg-{i}")
         svgs[i] = s
     return svgs
 
@@ -74,7 +74,7 @@ def dependency_diagrams(ex: dict[str, dict], edges: dict[tuple[str, str], dict])
             lines.append(f'  {g}["{gl[g]}"]')
     for (a, b), n in sorted(cnt.items()):
         lines.append(f"  {a} -->|{n}| {b}")
-    d10 = ("D10", "Đồ thị phụ thuộc giữa các nhóm mô-đun (sinh tự động từ câu lệnh import)", "Nhãn cạnh = số câu lệnh import từ nhóm nguồn sang nhóm đích. Lõi không phụ thuộc vào render/ui/app: chiều phụ thuộc đi từ ngoài vào trong.", "\n".join(lines))
+    d10 = ("D10", "Đồ thị phụ thuộc giữa các nhóm mô-đun (sinh tự động từ câu lệnh import)", "Nhãn cạnh = số câu lệnh import từ nhóm nguồn sang nhóm đích. Chiều phụ thuộc đi từ ngoài vào trong: nhóm `core`/`environment`/`physics` chỉ import đúng một mô-đun ngoài nhóm (kiểu dữ liệu đầu vào kịch bản `events/state.ts`) và không import `render`, `ui`, `app`, `ai`, `nn`.", "\n".join(lines))
     core = [p for p in ex if group_of(p) in ("core", "environment", "physics") and p.endswith(".ts")]
     cs = set(core)
     ids = {p: re.sub(r"[^a-zA-Z0-9]", "_", p.split("hanoiLive/")[-1][:-3]) for p in core}
@@ -158,7 +158,7 @@ def main() -> None:
             if p.endswith((".css", ".html")):
                 txt = (ROOT / p).read_text(encoding="utf8")
                 ex[p] = dict(path=p, loc=txt.count("\n") + 1, bytes=len(txt.encode()), header="", imports=[], symbols=[], tests=[])
-    for p in groups["python"]:
+    for p in [x for v in groups.values() for x in v if x.endswith(".py")]:
         ex[p] = extract_py(p)
     known = set(ex)
     edges = import_edges({k: v for k, v in ex.items() if k.endswith((".ts", ".tsx", ".mjs"))}, known)

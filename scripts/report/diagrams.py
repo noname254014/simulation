@@ -85,7 +85,7 @@ sequenceDiagram
   Note over O: mỗi 15 s mô phỏng: 16 đặc trưng → chính sách → trộn gợi ý AI → lá chắn → setControl
   R->>E: step(0.5)
   E->>V: environment.step (thời tiết → lũ → công trình, cây, đồ vật, rác, mặt đất)
-  E->>E: env.rain/wind; speedMul[l] = speedFactor × ướt × surface × capMul[l]
+  E->>E: env.rain/wind, speedMul[l] = speedFactor × ướt × surface × capMul[l]
   E->>A: signals.update → agents.step → traffic.step → metro.step
   E->>E: mỗi 2 s floodMetro (ga ngầm đóng khi sâu hơn 0,15 m)
   R->>M: afterStep: mỗi 5 s mô phỏng lấy một SeriesPoint (tối đa 360)
@@ -158,7 +158,7 @@ flowchart LR
 add(
     "D5",
     "Mạng nơ-ron điều phối: suy luận và huấn luyện",
-    "Trên: vòng điều khiển 15 s với lá chắn tĩnh. Dưới: quy trình huấn luyện — CEM chỉnh 10 hệ số của teacher, chưng cất bằng behaviour cloning (Python/numpy), DAgger lặp, "
+    "Một nhóm là vòng điều khiển 15 s với lá chắn tĩnh; nhóm kia là quy trình huấn luyện ngoại tuyến — CEM chỉnh 10 hệ số của teacher, chưng cất bằng behaviour cloning (Python/numpy), DAgger lặp, "
     "rồi so với 'off' trong benchmark.",
     """
 flowchart TB
@@ -223,7 +223,7 @@ sequenceDiagram
   L-->>T: AiEntry (decision = pending)
   U->>T: Áp dụng / Bỏ qua
   T->>L: applyProposal(entry, {control, params, events})
-  L->>L: control → orch.setHint (qua lá chắn); params → draft; events → builder / kịch bản AI
+  L->>L: control → orch.setHint (qua lá chắn), params → draft, events → builder / kịch bản AI
 """,
 )
 
