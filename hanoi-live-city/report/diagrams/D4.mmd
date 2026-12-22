@@ -1,0 +1,26 @@
+flowchart LR
+  RAIN["Mưa"] --> FLOOD["Flood (LISFLOOD-FP)<br/>độ sâu h, vận tốc"]
+  RIVER["Tràn sông"] --> FLOOD
+  WIND["Gió TB + giật OU"] --> STR["Structures<br/>kính / mái / sập"]
+  WIND --> VEG["Vegetation<br/>nghiêng → đổ"]
+  WIND --> FUR["Furniture<br/>đèn, biển, thùng rác, biển QC"]
+  WIND --> DEB["Debris<br/>giấy, lá, cành, kính, tôn, gạch"]
+  FLOOD --> STR
+  FLOOD --> DEB
+  FLOOD --> SURF["Surface<br/>bùn, hư hại mặt đường"]
+  FLOOD --> MET["Metro<br/>ga ngầm đóng khi h > 0,15 m"]
+  FLOOD --> PEDS["Người đi bộ chậm / kẹt"]
+  STR --> DEB
+  VEG --> OBS["Vật cản trên tuyến"]
+  FUR --> OBS
+  STR -->|"nhà sập: gạch đá"| OBS
+  DEB -->|"kẹt cống"| CLOG["clog ↑ → cống kém"]
+  CLOG --> FLOOD
+  OBS --> TRAF["Traffic: tuyến bị chặn → tìm đường vòng"]
+  SURF -->|"speedFactor"| TRAF
+  BLACK["Mất điện"] --> SIGS["Đèn tắt → nhường đường"]
+  BLACK --> PUMP["Trạm bơm dừng"]
+  PUMP --> FLOOD
+  SIGS --> TRAF
+  CREW["Đội dọn dẹp"] -->|"gió dưới 15 m/s"| OBS
+  CREW --> DEB

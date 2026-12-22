@@ -1,0 +1,6 @@
+$ python3 simulation-core/neural_orchestrator.py golden --out /tmp/orchestrator_golden_py.json
+golden vectors -> /tmp/orchestrator_golden_py.json
+[exit code 0]
+$ tsx tools/nn_parity.ts check /tmp/orchestrator_golden_py.json  (vectors written by Python, evaluated by the TypeScript MLP)
+max |ts - python| = 1.11e-16
+[exit code 0]

@@ -1,0 +1,1107 @@
+{
+ "rows": [
+  {
+   "script": "calm_am",
+   "scale": 1,
+   "seed": 101,
+   "mode": "off",
+   "J": 0.1027052190451499,
+   "parts": {
+    "speed": 0.8058618140636955,
+    "queued": 0.08810128254132861,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.7828571428571428,
+    "trips": 3836
+   }
+  },
+  {
+   "script": "calm_am",
+   "scale": 1,
+   "seed": 101,
+   "mode": "teacher",
+   "J": 0.13442608359345454,
+   "parts": {
+    "speed": 0.8292021673944641,
+    "queued": 0.06789281501932963,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.7875510204081633,
+    "trips": 3859
+   }
+  },
+  {
+   "script": "calm_am",
+   "scale": 1,
+   "seed": 101,
+   "mode": "nn",
+   "J": 0.14028904862000083,
+   "parts": {
+    "speed": 0.8321690756969397,
+    "queued": 0.06153519207646202,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.7753061224489796,
+    "trips": 3799
+   }
+  },
+  {
+   "script": "calm_am",
+   "scale": 1,
+   "seed": 102,
+   "mode": "off",
+   "J": 0.12245857532586518,
+   "parts": {
+    "speed": 0.8265328900715971,
+    "queued": 0.07383033753785857,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.7773469387755102,
+    "trips": 3809
+   }
+  },
+  {
+   "script": "calm_am",
+   "scale": 1,
+   "seed": 102,
+   "mode": "teacher",
+   "J": 0.13504513584899724,
+   "parts": {
+    "speed": 0.8328292307910433,
+    "queued": 0.0651535829033896,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.7759183673469389,
+    "trips": 3802
+   }
+  },
+  {
+   "script": "calm_am",
+   "scale": 1,
+   "seed": 102,
+   "mode": "nn",
+   "J": 0.14160579880846685,
+   "parts": {
+    "speed": 0.8274701091825898,
+    "queued": 0.060779807597076525,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.7759183673469389,
+    "trips": 3802
+   }
+  },
+  {
+   "script": "calm_pm",
+   "scale": 1,
+   "seed": 101,
+   "mode": "off",
+   "J": 0.11486678822889787,
+   "parts": {
+    "speed": 0.8036299303420805,
+    "queued": 0.08513642689502046,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.8085714285714286,
+    "trips": 3962
+   }
+  },
+  {
+   "script": "calm_pm",
+   "scale": 1,
+   "seed": 101,
+   "mode": "teacher",
+   "J": 0.1497550304319359,
+   "parts": {
+    "speed": 0.8372919397214822,
+    "queued": 0.06342861916782505,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.8163265306122449,
+    "trips": 4000
+   }
+  },
+  {
+   "script": "calm_pm",
+   "scale": 1,
+   "seed": 101,
+   "mode": "nn",
+   "J": 0.15017148666463417,
+   "parts": {
+    "speed": 0.8294112393681021,
+    "queued": 0.06168159392425746,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.8089795918367346,
+    "trips": 3964
+   }
+  },
+  {
+   "script": "calm_pm",
+   "scale": 1,
+   "seed": 102,
+   "mode": "off",
+   "J": 0.13140002153271255,
+   "parts": {
+    "speed": 0.8259082645918027,
+    "queued": 0.07301223054281747,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.8030612244897959,
+    "trips": 3935
+   }
+  },
+  {
+   "script": "calm_pm",
+   "scale": 1,
+   "seed": 102,
+   "mode": "teacher",
+   "J": 0.14736118166178805,
+   "parts": {
+    "speed": 0.8343745357075182,
+    "queued": 0.06290206936833177,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.8057142857142857,
+    "trips": 3948
+   }
+  },
+  {
+   "script": "calm_pm",
+   "scale": 1,
+   "seed": 102,
+   "mode": "nn",
+   "J": 0.15255420015541293,
+   "parts": {
+    "speed": 0.8323696375052164,
+    "queued": 0.05903189377394241,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.8036734693877552,
+    "trips": 3938
+   }
+  },
+  {
+   "script": "fog_am",
+   "scale": 1,
+   "seed": 101,
+   "mode": "off",
+   "J": 0.06301692173568649,
+   "parts": {
+    "speed": 0.7041984280209128,
+    "queued": 0.06925402496532466,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.5563265306122449,
+    "trips": 2726
+   }
+  },
+  {
+   "script": "fog_am",
+   "scale": 1,
+   "seed": 101,
+   "mode": "teacher",
+   "J": 0.09910421247120302,
+   "parts": {
+    "speed": 0.5954844034907656,
+    "queued": 0.04266521889674899,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.5436734693877551,
+    "trips": 2664
+   }
+  },
+  {
+   "script": "fog_am",
+   "scale": 1,
+   "seed": 101,
+   "mode": "nn",
+   "J": 0.09459098781793972,
+   "parts": {
+    "speed": 0.592146131738152,
+    "queued": 0.04506179043429867,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.5406122448979591,
+    "trips": 2649
+   }
+  },
+  {
+   "script": "fog_am",
+   "scale": 1,
+   "seed": 102,
+   "mode": "off",
+   "J": 0.07206904396123778,
+   "parts": {
+    "speed": 0.7232633488790917,
+    "queued": 0.06493356252924283,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.5648979591836735,
+    "trips": 2768
+   }
+  },
+  {
+   "script": "fog_am",
+   "scale": 1,
+   "seed": 102,
+   "mode": "teacher",
+   "J": 0.1033426583633947,
+   "parts": {
+    "speed": 0.595253167993248,
+    "queued": 0.04188040462848516,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.5538775510204081,
+    "trips": 2714
+   }
+  },
+  {
+   "script": "fog_am",
+   "scale": 1,
+   "seed": 102,
+   "mode": "nn",
+   "J": 0.10150843339262587,
+   "parts": {
+    "speed": 0.5935776302715073,
+    "queued": 0.04298077229607255,
+    "stalled": 0,
+    "exposure": 0,
+    "stranded": 0,
+    "throughput": 0.553265306122449,
+    "trips": 2711
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "off",
+   "J": -0.09676986702052948,
+   "parts": {
+    "speed": 0.7856564393312121,
+    "queued": 0.07872604507611956,
+    "stalled": 0,
+    "exposure": 0.019599861125548144,
+    "stranded": 0,
+    "throughput": 0.46306122448979586,
+    "trips": 2269
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "teacher",
+   "J": -0.0599750924105063,
+   "parts": {
+    "speed": 0.771904203567766,
+    "queued": 0.05336003024713351,
+    "stalled": 0,
+    "exposure": 0.019370126887586724,
+    "stranded": 0,
+    "throughput": 0.4542857142857143,
+    "trips": 2226
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "nn",
+   "J": -0.053730762707394214,
+   "parts": {
+    "speed": 0.7741472614242768,
+    "queued": 0.04947797051369007,
+    "stalled": 0,
+    "exposure": 0.019534614081313247,
+    "stranded": 0,
+    "throughput": 0.45897959183673465,
+    "trips": 2249
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "off",
+   "J": -0.07537563480415338,
+   "parts": {
+    "speed": 0.8054085792822842,
+    "queued": 0.0612057771302399,
+    "stalled": 0,
+    "exposure": 0.02126116151813226,
+    "stranded": 0,
+    "throughput": 0.48000000000000004,
+    "trips": 2352
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "teacher",
+   "J": -0.0570572922254467,
+   "parts": {
+    "speed": 0.776473177976488,
+    "queued": 0.0490501905449759,
+    "stalled": 0,
+    "exposure": 0.020961286782282856,
+    "stranded": 0,
+    "throughput": 0.4742857142857143,
+    "trips": 2324
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "nn",
+   "J": -0.05867580946914483,
+   "parts": {
+    "speed": 0.7753405485041237,
+    "queued": 0.04991302454177335,
+    "stalled": 0,
+    "exposure": 0.02111737197335971,
+    "stranded": 0,
+    "throughput": 0.4763265306122449,
+    "trips": 2334
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 1,
+   "seed": 101,
+   "mode": "off",
+   "J": -0.11989607041765937,
+   "parts": {
+    "speed": 0.7672304570054106,
+    "queued": 0.07937567954255337,
+    "stalled": 0,
+    "exposure": 0.02312855443567223,
+    "stranded": 0,
+    "throughput": 0.4597959183673469,
+    "trips": 2253
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 1,
+   "seed": 101,
+   "mode": "teacher",
+   "J": -0.07642405854384743,
+   "parts": {
+    "speed": 0.7527032123156866,
+    "queued": 0.04931673581914011,
+    "stalled": 0,
+    "exposure": 0.023061220360346003,
+    "stranded": 0,
+    "throughput": 0.4530612244897959,
+    "trips": 2220
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 1,
+   "seed": 101,
+   "mode": "nn",
+   "J": -0.07108873487722031,
+   "parts": {
+    "speed": 0.7459833442140757,
+    "queued": 0.04829037578601472,
+    "stalled": 0,
+    "exposure": 0.02272450812486977,
+    "stranded": 0,
+    "throughput": 0.45897959183673465,
+    "trips": 2249
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 1,
+   "seed": 102,
+   "mode": "off",
+   "J": -0.101321086866791,
+   "parts": {
+    "speed": 0.7950226284345264,
+    "queued": 0.06191655032586018,
+    "stalled": 0,
+    "exposure": 0.025479138801095362,
+    "stranded": 0,
+    "throughput": 0.4814285714285715,
+    "trips": 2359
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 1,
+   "seed": 102,
+   "mode": "teacher",
+   "J": -0.07961616827628346,
+   "parts": {
+    "speed": 0.7509944322288317,
+    "queued": 0.048947253689486145,
+    "stalled": 0,
+    "exposure": 0.024665201018233534,
+    "stranded": 0,
+    "throughput": 0.47265306122448986,
+    "trips": 2316
+   }
+  },
+  {
+   "script": "light_rain",
+   "scale": 1,
+   "seed": 102,
+   "mode": "nn",
+   "J": -0.08561954876886144,
+   "parts": {
+    "speed": 0.7474009719016972,
+    "queued": 0.050580777946936044,
+    "stalled": 0,
+    "exposure": 0.0251961588795048,
+    "stranded": 0,
+    "throughput": 0.4714285714285714,
+    "trips": 2310
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "off",
+   "J": -0.5437548006428432,
+   "parts": {
+    "speed": 0.6462710261599537,
+    "queued": 0.0686937597524275,
+    "stalled": 0.0002596321022219642,
+    "exposure": 0.08341683654312293,
+    "stranded": 0,
+    "throughput": 0.2010204081632653,
+    "trips": 985
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "teacher",
+   "J": -0.45864638725169793,
+   "parts": {
+    "speed": 0.501996686754581,
+    "queued": 0.04272265394443124,
+    "stalled": 0.00010680643523202748,
+    "exposure": 0.0738778601352543,
+    "stranded": 0,
+    "throughput": 0.16306122448979593,
+    "trips": 799
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "nn",
+   "J": -0.4730849558811697,
+   "parts": {
+    "speed": 0.5047295117192198,
+    "queued": 0.0404215723656669,
+    "stalled": 0.00016473036405527294,
+    "exposure": 0.0769116792300115,
+    "stranded": 0,
+    "throughput": 0.16448979591836735,
+    "trips": 806
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "off",
+   "J": -0.5755829140227158,
+   "parts": {
+    "speed": 0.6442732540425127,
+    "queued": 0.06906805849739966,
+    "stalled": 0,
+    "exposure": 0.08836755267875576,
+    "stranded": 0,
+    "throughput": 0.19408163265306122,
+    "trips": 951
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "teacher",
+   "J": -0.519616825174108,
+   "parts": {
+    "speed": 0.49882906291350604,
+    "queued": 0.041744421611933945,
+    "stalled": 0,
+    "exposure": 0.08413608654780322,
+    "stranded": 0,
+    "throughput": 0.1593877551020408,
+    "trips": 781
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "nn",
+   "J": -0.5227989835863113,
+   "parts": {
+    "speed": 0.49946615852102194,
+    "queued": 0.039332275275802686,
+    "stalled": 0,
+    "exposure": 0.08533070735699917,
+    "stranded": 0,
+    "throughput": 0.16061224489795917,
+    "trips": 787
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 1,
+   "seed": 101,
+   "mode": "off",
+   "J": -0.5588018359479481,
+   "parts": {
+    "speed": 0.6154070762234183,
+    "queued": 0.0662431699649867,
+    "stalled": 0.0047195119093449605,
+    "exposure": 0.08324457415614668,
+    "stranded": 0,
+    "throughput": 0.16489795918367348,
+    "trips": 808
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 1,
+   "seed": 101,
+   "mode": "teacher",
+   "J": -0.49625354814782396,
+   "parts": {
+    "speed": 0.4692910446404968,
+    "queued": 0.043499944453186515,
+    "stalled": 0.004273125457002271,
+    "exposure": 0.0770320124052651,
+    "stranded": 0,
+    "throughput": 0.13244897959183674,
+    "trips": 649
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 1,
+   "seed": 101,
+   "mode": "nn",
+   "J": -0.5074855867074458,
+   "parts": {
+    "speed": 0.46733481611213307,
+    "queued": 0.04419140359778589,
+    "stalled": 0.005012894481310214,
+    "exposure": 0.07822946233013328,
+    "stranded": 0,
+    "throughput": 0.1273469387755102,
+    "trips": 624
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 1,
+   "seed": 102,
+   "mode": "off",
+   "J": -0.5776692685552609,
+   "parts": {
+    "speed": 0.6203871258211199,
+    "queued": 0.06069927060875473,
+    "stalled": 0.0010035256669783403,
+    "exposure": 0.0887484770547634,
+    "stranded": 0,
+    "throughput": 0.15959183673469388,
+    "trips": 782
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 1,
+   "seed": 102,
+   "mode": "teacher",
+   "J": -0.5364287348754242,
+   "parts": {
+    "speed": 0.4636043994880316,
+    "queued": 0.04469075829776632,
+    "stalled": 0.0018231874035568498,
+    "exposure": 0.08406314594714757,
+    "stranded": 0,
+    "throughput": 0.12877551020408162,
+    "trips": 631
+   }
+  },
+  {
+   "script": "rain_heavy",
+   "scale": 1,
+   "seed": 102,
+   "mode": "nn",
+   "J": -0.5226164240007035,
+   "parts": {
+    "speed": 0.46307610601694565,
+    "queued": 0.0425285501125312,
+    "stalled": 0.001075243675084471,
+    "exposure": 0.08276524647144609,
+    "stranded": 0,
+    "throughput": 0.13306122448979593,
+    "trips": 652
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "off",
+   "J": -1.0091581148570357,
+   "parts": {
+    "speed": 0.3755648977111004,
+    "queued": 0.36447073027483035,
+    "stalled": 0.03313217101942527,
+    "exposure": 0.06726602135169416,
+    "stranded": 0.0009336016096579477,
+    "throughput": 0.037142857142857144,
+    "trips": 182
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "teacher",
+   "J": -0.9624629543182772,
+   "parts": {
+    "speed": 0.284163856588265,
+    "queued": 0.3377828772865192,
+    "stalled": 0.02395286641463953,
+    "exposure": 0.06879101410561103,
+    "stranded": 0.00103420523138833,
+    "throughput": 0.030000000000000002,
+    "trips": 147
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "nn",
+   "J": -0.9751747942339463,
+   "parts": {
+    "speed": 0.2753710332635743,
+    "queued": 0.361924932610261,
+    "stalled": 0.02544266567557939,
+    "exposure": 0.0642804340587607,
+    "stranded": 0.0011951710261569415,
+    "throughput": 0.030204081632653063,
+    "trips": 148
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "off",
+   "J": -0.9646754882039427,
+   "parts": {
+    "speed": 0.3998389964165475,
+    "queued": 0.3328888260052734,
+    "stalled": 0.029497644283979302,
+    "exposure": 0.06891726913984236,
+    "stranded": 0.000812877263581489,
+    "throughput": 0.03469387755102041,
+    "trips": 170
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "teacher",
+   "J": -0.8750004012863632,
+   "parts": {
+    "speed": 0.30741834939222934,
+    "queued": 0.27804123798095987,
+    "stalled": 0.016414648044361057,
+    "exposure": 0.07173867368874938,
+    "stranded": 0.0007203219315895373,
+    "throughput": 0.027346938775510206,
+    "trips": 134
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "nn",
+   "J": -0.844643631893163,
+   "parts": {
+    "speed": 0.31884664823943304,
+    "queued": 0.25063582329297607,
+    "stalled": 0.02118058433708069,
+    "exposure": 0.07218892620889678,
+    "stranded": 0.0006559356136820926,
+    "throughput": 0.03142857142857143,
+    "trips": 154
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 1,
+   "seed": 101,
+   "mode": "off",
+   "J": -0.891420568132396,
+   "parts": {
+    "speed": 0.1970751528956968,
+    "queued": 0.2724998229327178,
+    "stalled": 0,
+    "exposure": 0.08049500960803957,
+    "stranded": 0.0015935613682092555,
+    "throughput": 0.022244897959183673,
+    "trips": 109
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 1,
+   "seed": 101,
+   "mode": "teacher",
+   "J": -1.1077310518195325,
+   "parts": {
+    "speed": 0.1811339518973072,
+    "queued": 0.40859720324554616,
+    "stalled": 0.009359382099045887,
+    "exposure": 0.0786409525485345,
+    "stranded": 0.0022615694164989947,
+    "throughput": 0.015918367346938776,
+    "trips": 78
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 1,
+   "seed": 101,
+   "mode": "nn",
+   "J": -0.9213500235117542,
+   "parts": {
+    "speed": 0.1456613664280712,
+    "queued": 0.28741799851454586,
+    "stalled": 0.004694835680751174,
+    "exposure": 0.07990793522480445,
+    "stranded": 0.0016780684104627758,
+    "throughput": 0.017755102040816328,
+    "trips": 87
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 1,
+   "seed": 102,
+   "mode": "off",
+   "J": -0.8207925485078658,
+   "parts": {
+    "speed": 0.3735620248764713,
+    "queued": 0.19104843922266498,
+    "stalled": 0.009389671361502348,
+    "exposure": 0.08615453017351989,
+    "stranded": 0.0011589537223340035,
+    "throughput": 0.020408163265306124,
+    "trips": 100
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 1,
+   "seed": 102,
+   "mode": "teacher",
+   "J": -0.8773531983295438,
+   "parts": {
+    "speed": 0.16127018573565574,
+    "queued": 0.24006034067653814,
+    "stalled": 0.009389671361502348,
+    "exposure": 0.08296859997291538,
+    "stranded": 0.0013158953722334007,
+    "throughput": 0.015306122448979591,
+    "trips": 75
+   }
+  },
+  {
+   "script": "typhoon",
+   "scale": 1,
+   "seed": 102,
+   "mode": "nn",
+   "J": -0.7132334260732959,
+   "parts": {
+    "speed": 0.21105229379639023,
+    "queued": 0.14850395493785012,
+    "stalled": 0,
+    "exposure": 0.08207009679341887,
+    "stranded": 0.0008611670020120724,
+    "throughput": 0.017959183673469388,
+    "trips": 88
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "off",
+   "J": -0.6507961350954107,
+   "parts": {
+    "speed": 0.5469501748830973,
+    "queued": 0.19255441998052578,
+    "stalled": 0,
+    "exposure": 0.06451928299935615,
+    "stranded": 0.00021730382293762572,
+    "throughput": 0.08673469387755102,
+    "trips": 425
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "teacher",
+   "J": -0.4200928359202776,
+   "parts": {
+    "speed": 0.4444998516305308,
+    "queued": 0.07843135113163162,
+    "stalled": 0,
+    "exposure": 0.05345333765862922,
+    "stranded": 0.00008450704225352115,
+    "throughput": 0.06204081632653061,
+    "trips": 304
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 0.8,
+   "seed": 101,
+   "mode": "nn",
+   "J": -0.450879132231848,
+   "parts": {
+    "speed": 0.44045523166778777,
+    "queued": 0.09072528713603241,
+    "stalled": 0,
+    "exposure": 0.055545299900125224,
+    "stranded": 0.00012474849094567405,
+    "throughput": 0.06326530612244899,
+    "trips": 310
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "off",
+   "J": -0.6538810413592663,
+   "parts": {
+    "speed": 0.5600251995450446,
+    "queued": 0.1754854342712994,
+    "stalled": 0,
+    "exposure": 0.06884001169608658,
+    "stranded": 0.00041851106639839036,
+    "throughput": 0.08020408163265305,
+    "trips": 393
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "teacher",
+   "J": -0.46848121291911576,
+   "parts": {
+    "speed": 0.4375251650904874,
+    "queued": 0.08927897005295404,
+    "stalled": 0,
+    "exposure": 0.058668670811740105,
+    "stranded": 0.00007645875251509057,
+    "throughput": 0.059183673469387764,
+    "trips": 290
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 0.8,
+   "seed": 102,
+   "mode": "nn",
+   "J": -0.5020122302928486,
+   "parts": {
+    "speed": 0.4302684039252635,
+    "queued": 0.10117968542515784,
+    "stalled": 0,
+    "exposure": 0.06116721092256561,
+    "stranded": 0.00030985915492957747,
+    "throughput": 0.060000000000000005,
+    "trips": 294
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 1,
+   "seed": 101,
+   "mode": "off",
+   "J": -1.0074517704814399,
+   "parts": {
+    "speed": 0.3971800196648133,
+    "queued": 0.37761560353910495,
+    "stalled": 0.0008579651864895239,
+    "exposure": 0.07444931305300928,
+    "stranded": 0.0011388329979879278,
+    "throughput": 0.03979591836734694,
+    "trips": 195
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 1,
+   "seed": 101,
+   "mode": "teacher",
+   "J": -0.8134201304002018,
+   "parts": {
+    "speed": 0.3311543971307648,
+    "queued": 0.2715282446120657,
+    "stalled": 0,
+    "exposure": 0.06910077077485087,
+    "stranded": 0.0005593561368209256,
+    "throughput": 0.03571428571428571,
+    "trips": 175
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 1,
+   "seed": 101,
+   "mode": "nn",
+   "J": -0.8679090820890781,
+   "parts": {
+    "speed": 0.3194138772567726,
+    "queued": 0.3038866136766963,
+    "stalled": 0.0014501407037483902,
+    "exposure": 0.06950250666376268,
+    "stranded": 0.0007042253521126759,
+    "throughput": 0.035510204081632656,
+    "trips": 174
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 1,
+   "seed": 102,
+   "mode": "off",
+   "J": -0.9160114356861385,
+   "parts": {
+    "speed": 0.44459731615730347,
+    "queued": 0.3177523741598441,
+    "stalled": 0,
+    "exposure": 0.07444692058057534,
+    "stranded": 0.0008692152917505032,
+    "throughput": 0.035918367346938776,
+    "trips": 176
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 1,
+   "seed": 102,
+   "mode": "teacher",
+   "J": -0.8932920770363342,
+   "parts": {
+    "speed": 0.3178205049092704,
+    "queued": 0.2940486976187921,
+    "stalled": 0,
+    "exposure": 0.07621907672155503,
+    "stranded": 0.0010985915492957748,
+    "throughput": 0.031632653061224494,
+    "trips": 155
+   }
+  },
+  {
+   "script": "storm_night",
+   "scale": 1,
+   "seed": 102,
+   "mode": "nn",
+   "J": -0.8696848110315514,
+   "parts": {
+    "speed": 0.32155087339151756,
+    "queued": 0.2732499289448292,
+    "stalled": 0.0009398621745408485,
+    "exposure": 0.07723321559690144,
+    "stranded": 0.0010663983903420524,
+    "throughput": 0.032448979591836735,
+    "trips": 159
+   }
+  }
+ ],
+ "summary": {
+  "off": {
+   "n": 22,
+   "meanJ": -0.40712918230781125,
+   "meanDeltaVsOff": 0,
+   "winsVsOff": 0,
+   "perScriptDelta": {
+    "calm_am": 0,
+    "calm_pm": 0,
+    "fog_am": 0,
+    "light_rain": 0,
+    "rain_heavy": 0,
+    "typhoon": 0,
+    "storm_night": 0
+   }
+  },
+  "teacher": {
+   "n": 22,
+   "meanJ": -0.360582621207455,
+   "meanDeltaVsOff": 0.046546561100356196,
+   "winsVsOff": 20,
+   "perScriptDelta": {
+    "calm_am": 0.02215371253571835,
+    "calm_pm": 0.02542470116605676,
+    "fog_am": 0.03368045256883672,
+    "light_rain": 0.030072511913262337,
+    "rain_heavy": 0.061215830929928466,
+    "typhoon": -0.03412522151311917,
+    "storm_night": 0.1582135315865815
+   }
+  },
+  "nn": {
+   "n": 22,
+   "meanJ": -0.34814854463166617,
+   "meanDeltaVsOff": 0.05898063767614503,
+   "winsVsOff": 21,
+   "perScriptDelta": {
+    "calm_am": 0.0283655265287263,
+    "calm_pm": 0.028229438529218345,
+    "fog_am": 0.03050672775682066,
+    "light_rain": 0.03106195082162811,
+    "rain_heavy": 0.05745571724828441,
+    "typhoon": 0.057911210997270174,
+    "storm_night": 0.1344137817442323
+   }
+  }
+ }
+}

@@ -1,0 +1,15 @@
+flowchart LR
+  JSON["JSON người dùng / preset / AI"] --> PARSE["parseEvent<br/>kẹp biên · bí danh khóa · cảnh báo khóa lạ"]
+  REG["registry: 14 plugin<br/>rain wind fog heat river_overflow blackout closure metro<br/>accident trees fire surge crowd ped"] --> PARSE
+  PARSE --> DEF["ScenarioDef<br/>(tối thiểu 60 s, tối đa 60 sự kiện)"]
+  DEF --> RUN["ScenarioRunner.start"]
+  RUN --> STEP["step(dt): mỗi plugin onTick → Contribution"]
+  STEP --> COM["commit()<br/>mưa: cộng · gió, sương: max · nhu cầu: nhân<br/>đóng đường: OR · sức chứa: min · điện: min · metro: max · điểm hút: danh sách"]
+  COM --> ENGIN["engine.scn + weather target + metro + vật cản"]
+  RUN --> SAMP["mỗi 10 s: takeSample → SeriesPoint"]
+  RUN --> BEF["ảnh chụp trước"]
+  RUN --> AFT["ảnh chụp sau"]
+  SAMP --> RES["buildResult<br/>đỉnh · hồi phục · chuỗi"]
+  BEF --> RES
+  AFT --> RES
+  RES --> CMP["buildComparison — 22 dòng trước/sau<br/>summarize · aiSeries"]
