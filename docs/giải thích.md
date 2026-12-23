@@ -673,7 +673,7 @@ Bảng này liệt kê component, declaration có tên và callback quan trọng
 - `index.ts`: import `.env` đã load từ process/launcher, connect DB, tạo app/server, gắn WebSocket, lắng nghe host/port và shutdown.
 - `app.ts::createApp()`: lắp Helmet, cookie parser, JSON body parser, same-origin protection, API router, production static files và error handler.
 - `db.ts::connectDatabase()/disconnectDatabase()`: mở và đóng Mongoose.
-- `seedAdmin.ts::ensureAdminAccount()`: tự chạy khi API boot — tạo/nâng cấp admin từ `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_USERNAME`, hoặc fallback admin mặc định (username `admin`) khi không có env; đồng bộ lại password hash nếu env thay đổi.
+- `seedAdmin.ts::ensureAdminAccount()`: tự chạy khi API boot — tạo/nâng cấp admin từ `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_USERNAME`, không làm gì nếu thiếu cả hai (không có admin mặc định); đồng bộ lại password hash nếu env thay đổi và huỷ các phiên cũ.
 
 ### 11.2. Middleware và services
 

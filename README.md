@@ -48,9 +48,9 @@ Mở **http://127.0.0.1:5173**, đăng ký tài khoản analyst đầu tiên qua
 ### Seed tài khoản admin (một lần)
 
 ```powershell
-# thêm vào .env:
+# thêm vào .env (mật khẩu riêng của bạn, 10–128 ký tự; không có tài khoản mặc định):
 # ADMIN_EMAIL=admin@example.com
-# ADMIN_PASSWORD=<mat-khau-manh>
+# ADMIN_PASSWORD=
 # ADMIN_NAME=Admin
 npm run db:seed-admin
 ```
