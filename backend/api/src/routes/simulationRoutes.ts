@@ -56,6 +56,8 @@ export function createSimulationRouter(engine: SimulatorClient = simulatorClient
     limit: 10,
     standardHeaders: true,
     legacyHeaders: false,
+    // Mounted after requireAuth: the quota belongs to the user, shared by runs and replays.
+    keyGenerator: (_req, res) => res.locals.user!.id,
     handler: (_req, _res, next) => {
       next(new HttpError(429, "SIMULATION_RATE_LIMITED", "Too many simulation runs. Try again later."));
     },
@@ -170,7 +172,7 @@ export function createSimulationRouter(engine: SimulatorClient = simulatorClient
       .json({ run: runSummary(run) });
   });
 
-  router.post("/:id/replay", requireAuth, requireRole("analyst", "admin"), async (req, res) => {
+  router.post("/:id/replay", requireAuth, requireRole("analyst", "admin"), runLimiter, async (req, res) => {
     const user = res.locals.user;
     if (!user) throw new HttpError(401, "AUTH_REQUIRED", "Please sign in.");
     const run = await findAccessibleRun(

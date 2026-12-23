@@ -1,0 +1,8 @@
+$ /home/claude/simulation/node_modules/.bin/tsx tools/traffic_smoke.ts
+t=150s n=405 moving=371 queued=26 vmean=8.13 ratio=0.82 arrived=18 meanTrip=88s collisions=15
+t=300s n=500 moving=414 queued=81 vmean=7.14 ratio=0.70 arrived=196 meanTrip=162s collisions=166
+t=450s n=500 moving=407 queued=88 vmean=6.43 ratio=0.65 arrived=441 meanTrip=210s collisions=339
+t=600s n=502 moving=436 queued=61 vmean=6.97 ratio=0.70 arrived=717 meanTrip=237s collisions=534
+t=750s n=492 moving=419 queued=69 vmean=7.12 ratio=0.72 arrived=1003 meanTrip=252s collisions=679
+spawned=1772 noRoute=0 arrived=1273 steps=1800 wall=594ms (0.33 ms/step)
+[exit code 0]

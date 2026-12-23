@@ -1,0 +1,18 @@
+flowchart TB
+  PG["HanoiLivePage / liveMain.tsx"] --> V["HanoiLiveViewer"]
+  V --> CV["canvas Three.js (CityScene + LiveRenderer)"]
+  V --> TABS["Thanh tab"]
+  V --> MON["MonitorPanel — 7 nhóm thông số thực tế, thời gian thực"]
+  V --> HUD["HUD: giờ, tốc độ, fps"]
+  TABS --> CT["CityTab<br/>chạy/dừng, tốc độ ×1…×64, camera, phóng đại nước"]
+  TABS --> PT["ParamsTab<br/>sinh từ PARAM_SPECS; khóa khi kịch bản chạy"]
+  TABS --> ST["ScenarioTab<br/>preset, trình dựng, nhập/xuất JSON"]
+  TABS --> AT["AiTab<br/>nhà cung cấp, prompt, đề xuất, chế độ NN"]
+  TABS --> RT["ResultTab<br/>trước/sau, tóm tắt, biểu đồ, lời AI"]
+  CT --> APP["LiveApp"]
+  PT --> APP
+  ST --> APP
+  AT --> APP
+  RT --> APP
+  MON --> APP
+  APP --> ENGINE["LiveEngine · ScenarioRunner · NeuralOrchestrator · AiBridge"]

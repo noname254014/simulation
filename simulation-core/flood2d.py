@@ -143,3 +143,175 @@ def steady_state_excess_check(
         "max_depth_m": max(flat),
         "wet_fraction": sum(1 for v in flat if v > 0) / len(flat),
     }
+
+
+# ---------------------------------------------------------------------------
+# Batch 21 (B44): budgeted variant.  simulate_diffusion() above is unchanged
+# (analysis.py calls it); it clamps negative depths to zero, which destroys
+# water without a ledger entry.  This variant limits each loss by the water
+# actually available and reports a closed volume budget.
+# ---------------------------------------------------------------------------
+
+def _rain_provider(rainfall: Any, rows: int, cols: int):
+    """Return ``f(step_index) -> float | list[list[float]]`` with validation."""
+    def check_grid(grid: Any) -> list[list[float]]:
+        out = [[float(v) for v in row] for row in grid]
+        if len(out) != rows or any(len(r) != cols for r in out):
+            raise ValueError("Rainfall grid must have the same shape as the depth grid.")
+        if any((not math.isfinite(v)) or v < 0 for r in out for v in r):
+            raise ValueError("Rainfall rates must be finite and non-negative.")
+        return out
+
+    if isinstance(rainfall, bool):
+        raise ValueError("rainfall_m_per_s must be numeric or a grid.")
+    if isinstance(rainfall, (int, float)):
+        value = float(rainfall)
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("Rainfall rates must be finite and non-negative.")
+        return lambda _k: value
+    if not rainfall:
+        raise ValueError("rainfall_m_per_s must not be empty.")
+    first = rainfall[0]
+    if not first:
+        raise ValueError("rainfall_m_per_s must not contain empty grids.")
+    if isinstance(first[0], (int, float)) and not isinstance(first[0], bool):
+        static = check_grid(rainfall)  # one rows x cols grid, constant in time
+        return lambda _k: static
+    series = [check_grid(g) for g in rainfall]  # one grid per step, last repeats
+    return lambda k: series[min(k, len(series) - 1)]
+
+
+def simulate_diffusion_budgeted(
+    initial_depth_m: Sequence[Sequence[float]],
+    *,
+    cell_size_m: float,
+    diffusion_m2_per_s: float,
+    time_step_s: float,
+    duration_s: float,
+    rainfall_m_per_s: Any = 0.0,
+    infiltration_m_per_s: float = 0.0,
+    drainage_m_per_s: float = 0.0,
+    record_every: int = 1,
+) -> dict[str, Any]:
+    """Diffusion-wave update with availability-limited losses and a volume ledger.
+
+    Per cell and step: ``h_new = h + dt*(D*lap + rain) - applied_loss`` with
+    ``applied_loss = min(dt*(infil + drain*h), h + dt*(D*lap + rain))``.  For
+    ``dt <= dx^2/(4D)`` the diffusion part is a convex combination, so
+    ``h_new >= 0`` without any clamp.  The returned ``budget`` satisfies
+    ``V_end - V_0 = rain - infiltration - drainage`` to round-off
+    (``closure_error_m3``); ``unmet_loss_m3`` records demand that the available
+    water could not supply.  The last step is shortened so the run ends exactly
+    at ``duration_s`` (``actual_end_s``).  Rain must be finite and >= 0.
+    """
+    grid = [[float(v) for v in row] for row in initial_depth_m]
+    if not grid or not grid[0] or any(len(r) != len(grid[0]) for r in grid):
+        raise ValueError("initial_depth_m must be a non-empty rectangular grid.")
+    if any((not math.isfinite(v)) or v < 0 for row in grid for v in row):
+        raise ValueError("initial_depth_m must be finite and non-negative.")
+    rows, cols = len(grid), len(grid[0])
+    dx = float(cell_size_m)
+    D = float(diffusion_m2_per_s)
+    dt0 = float(time_step_s)
+    total = float(duration_s)
+    infil = float(infiltration_m_per_s)
+    drain = float(drainage_m_per_s)
+    for name, value in (("cell_size_m", dx), ("diffusion_m2_per_s", D), ("time_step_s", dt0),
+                        ("duration_s", total), ("infiltration_m_per_s", infil), ("drainage_m_per_s", drain)):
+        if not math.isfinite(value):
+            raise ValueError(f"{name} must be finite.")
+    if dx <= 0 or D < 0 or dt0 <= 0 or total < 0 or infil < 0 or drain < 0:
+        raise ValueError("Invalid grid/physics parameters.")
+    if D > 0 and dt0 > dx * dx / (4.0 * D):
+        raise ValueError(f"Unstable step: dt={dt0} exceeds dx^2/(4D)={dx*dx/(4*D):.6g}.")
+    if isinstance(record_every, bool) or not isinstance(record_every, int) or record_every < 1:
+        raise ValueError("record_every must be an integer >= 1.")
+    rain_at = _rain_provider(rainfall_m_per_s, rows, cols)
+
+    area = dx * dx
+    cells = rows * cols
+
+    def volume(h: list[list[float]]) -> float:
+        return math.fsum(v for row in h for v in row) * area
+
+    def snapshot(step: int, at: float, h: list[list[float]]) -> dict[str, Any]:
+        vol = volume(h)
+        return {
+            "step": step,
+            "time_s": at,
+            "max_depth_m": max(max(row) for row in h),
+            "mean_depth_m": vol / (cells * area),
+            "volume_m3": vol,
+            "grid": [list(r) for r in h],
+        }
+
+    v0 = volume(grid)
+    snapshots = [snapshot(0, 0.0, grid)]
+    rain_vol: list[float] = []
+    infil_vol: list[float] = []
+    drain_vol: list[float] = []
+    unmet_vol: list[float] = []
+    elapsed = 0.0
+    step = 0
+    while elapsed < total - 1e-12:
+        dt = min(dt0, total - elapsed)
+        rain = rain_at(step)
+        new = [row[:] for row in grid]
+        for i in range(rows):
+            for j in range(cols):
+                hc = grid[i][j]
+                hl = grid[i][j - 1] if j > 0 else hc
+                hr = grid[i][j + 1] if j < cols - 1 else hc
+                hu = grid[i - 1][j] if i > 0 else hc
+                hd = grid[i + 1][j] if i < rows - 1 else hc
+                lap = (hl + hr + hu + hd - 4.0 * hc) / (dx * dx)
+                source = rain[i][j] if isinstance(rain, list) else rain
+                available = hc + dt * (D * lap + source)
+                want_i = dt * infil
+                want_d = dt * drain * hc
+                want = want_i + want_d
+                applied = min(want, max(available, 0.0))
+                if want > 0.0:
+                    share_i = want_i / want
+                    infil_vol.append(applied * share_i * area)
+                    drain_vol.append(applied * (1.0 - share_i) * area)
+                    unmet_vol.append((want - applied) * area)
+                rain_vol.append(dt * source * area)
+                new[i][j] = available - applied
+        grid = new
+        elapsed += dt
+        step += 1
+        if step % record_every == 0 or elapsed >= total - 1e-12:
+            snapshots.append(snapshot(step, elapsed, grid))
+
+    v1 = volume(grid)
+    rain_total = math.fsum(rain_vol)
+    infil_total = math.fsum(infil_vol)
+    drain_total = math.fsum(drain_vol)
+    closure = (v1 - v0) - (rain_total - infil_total - drain_total)
+    return {
+        "rows": rows,
+        "cols": cols,
+        "cell_size_m": dx,
+        "diffusion_m2_per_s": D,
+        "time_step_s": dt0,
+        "steps": step,
+        "actual_end_s": elapsed,
+        "initial_volume_m3": v0,
+        "final_volume_m3": v1,
+        "volume_change_m3": v1 - v0,
+        "budget": {
+            "rain_m3": rain_total,
+            "infiltration_m3": infil_total,
+            "drainage_m3": drain_total,
+            "unmet_loss_m3": math.fsum(unmet_vol),
+            "repaired_m3": 0.0,
+            "closure_error_m3": closure,
+        },
+        "snapshots": snapshots,
+        "model": "linear_diffusion_wave_budgeted",
+        "limitations": (
+            "Reduced 2-D diffusion model: no advection/momentum terms, "
+            "no street-level coupling; synthetic parameters only."
+        ),
+    }

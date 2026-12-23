@@ -1,0 +1,15 @@
+[18:32:57] collect bc0: 45 episodes to run (mode teacher)
+[18:37:10] train -> /home/claude/simulation/frontend/web/tools/out/nn/w0.json
+samples=7200 train_mse=0.000049 val_mse=0.000047 epochs=474 -> /home/claude/simulation/frontend/web/tools/out/nn/w0.json
+[18:37:10] collect bc1: 30 episodes to run (mode nn, beta 0.5)
+[05:52:11] collect bc0: 0 episodes to run (mode teacher)
+[05:52:11] collect bc1: 27 episodes to run (mode nn, beta 0.5)
+[05:56:04] train -> /home/claude/simulation/frontend/web/tools/out/nn/w1.json
+samples=12000 train_mse=0.000047 val_mse=0.000048 epochs=220 -> /home/claude/simulation/frontend/web/tools/out/nn/w1.json
+[05:56:04] collect bc2: 30 episodes to run (mode nn, beta 0.25)
+[06:00:22] train -> /home/claude/simulation/frontend/web/tools/out/nn/w2.json
+samples=16800 train_mse=0.000046 val_mse=0.000045 epochs=198 -> /home/claude/simulation/frontend/web/tools/out/nn/w2.json
+[06:00:22] eval group 0: calm_am,calm_pm,fog_am,light_rain
+[06:00:22] eval group 1: rain_heavy,typhoon,storm_night
+[06:08:14] SUMMARY {"off":{"n":22,"meanJ":-0.40712918230781125,"meanDeltaVsOff":0,"winsVsOff":0,"perScriptDelta":{"calm_am":0,"calm_pm":0,"fog_am":0,"light_rain":0,"rain_heavy":0,"typhoon":0,"storm_night":0}},"teacher":{"n":22,"meanJ":-0.360582621207455,"meanDeltaVsOff":0.046546561100356196,"winsVsOff":20,"perScriptDelta":{"calm_am":0.02215371253571835,"calm_pm":0.02542470116605676,"fog_am":0.03368045256883672,"light_rain":0.030072511913262337,"rain_heavy":0.061215830929928466,"typhoon":-0.03412522151311917,"storm_night":0.1582135315865815}},"nn":{"n":22,"meanJ":-0.34814854463166617,"meanDeltaVsOff":0.05898063767614503,"winsVsOff":21,"perScriptDelta":{"calm_am":0.0283655265287263,"calm_pm":0.028229438529218345,"fog_am":0.03050672775682066,"light_rain":0.03106195082162811,"rain_heavy":0.05745571724828441,"typhoon":0.057911210997270174,"storm_night":0.1344137817442323}}}
+[06:08:14] DONE

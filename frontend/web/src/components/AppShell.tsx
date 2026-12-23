@@ -15,6 +15,8 @@ const navigation = [
   { to: "/runs", label: "Lượt mô phỏng", short: "04" },
   { to: "/analysis", label: "Phân tích", short: "05" },
   { to: "/globe3d", label: "3D", short: "06" },
+  { to: "/hanoi3d", label: "Hà Nội 3D", short: "07" },
+  { to: "/hanoi-live", label: "Hà Nội sống", short: "08" },
 ];
 
 export function AppShell() {
@@ -158,6 +160,11 @@ export function AppShell() {
         <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
         <main className="page-content">
           {logoutError && <Notice tone="error">{logoutError}</Notice>}
+          {user.role === "viewer" && (
+            <Notice tone="warning">
+              Tài khoản của bạn đang ở chế độ chỉ xem. Nhờ quản trị viên cấp vai trò analyst để tạo và chạy kịch bản.
+            </Notice>
+          )}
           <Outlet />
         </main>
         <footer className="page-footer">

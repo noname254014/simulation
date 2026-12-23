@@ -1,0 +1,155 @@
+import { useEffect, useRef, useState } from "react";
+import "../hanoiCity.css";
+import "../hanoiLive.css";
+import type { CityBundle } from "../lib/hanoiCity/types";
+import { LiveApp } from "../lib/hanoiLive/app/LiveApp";
+import { AiTab } from "./hanoiLive/AiTab";
+import { CityTab } from "./hanoiLive/CityTab";
+import { fmtClock, fmtDur, useTick } from "./hanoiLive/common";
+import { MonitorPanel } from "./hanoiLive/MonitorPanel";
+import { ParamsTab } from "./hanoiLive/ParamsTab";
+import { ResultTab } from "./hanoiLive/ResultTab";
+import { ScenarioTab } from "./hanoiLive/ScenarioTab";
+
+/**
+ * Living Hanoi: a continuously running city (people choose buildings and modes, vehicles obey signals, metro runs) that scenarios disturb.
+ * The component is a thin view over `LiveApp` (lib/hanoiLive/app/LiveApp.ts): it owns no simulation state.
+ */
+
+type Tab = "city" | "params" | "scenario" | "ai" | "result" | "monitor";
+const TABS: { id: Tab; label: string; narrow?: boolean }[] = [
+  { id: "city", label: "Thành phố" },
+  { id: "params", label: "Thông số" },
+  { id: "scenario", label: "Kịch bản" },
+  { id: "ai", label: "AI & NN" },
+  { id: "result", label: "Kết quả" },
+  { id: "monitor", label: "Giám sát", narrow: true },
+];
+
+interface Props {
+  /** URL prefix that serves city.json and orchestrator_weights.json */
+  base?: string;
+  standalone?: boolean;
+}
+
+export function HanoiLiveViewer({ base, standalone = false }: Props) {
+  const dataBase = (base ?? `${import.meta.env.BASE_URL}city`).replace(/\/$/, "");
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [app, setApp] = useState<LiveApp | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("city");
+  const [hidden, setHidden] = useState(false);
+  useTick(250);
+
+  useEffect(() => {
+    let cancelled = false;
+    let created: LiveApp | null = null;
+    (async () => {
+      try {
+        const res = await fetch(`${dataBase}/city.json`);
+        if (!res.ok) throw new Error(`Không tải được city.json (HTTP ${res.status})`);
+        const bundle = (await res.json()) as CityBundle;
+        if (cancelled || !canvasRef.current) return;
+        created = new LiveApp(canvasRef.current, bundle);
+        const rs = (): void => created?.scene.resize(canvasRef.current?.clientWidth ?? 800, canvasRef.current?.clientHeight ?? 600);
+        window.addEventListener("resize", rs);
+        rs();
+        (created as unknown as { _rs: () => void })._rs = rs;
+        await created.loadWeights(`${dataBase}/orchestrator_weights.json`);
+        if (new URLSearchParams(location.search).has("debug")) (window as unknown as Record<string, unknown>).__liveApp = created; // test hook (headless browser)
+        if (cancelled) {
+          window.removeEventListener("resize", rs);
+          created.dispose();
+          return;
+        }
+        setApp(created);
+      } catch (e) {
+        if (!cancelled) setError(String((e as Error).message ?? e));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (created) {
+        const rs = (created as unknown as { _rs?: () => void })._rs;
+        if (rs) window.removeEventListener("resize", rs);
+        created.dispose();
+      }
+      setApp(null);
+    };
+  }, [dataBase]);
+
+  // jump to the results tab when a scenario finishes
+  const lastRes = useRef<unknown>(null);
+  useEffect(() => {
+    if (app && app.lastResult && app.lastResult !== lastRes.current) {
+      lastRes.current = app.lastResult;
+      setTab("result");
+    }
+  });
+
+  const rn = app?.runner;
+  const running = rn?.state === "running";
+  return (
+    <div className={`hc-root hl-root ${standalone ? "hc-standalone" : ""}`}>
+      <canvas ref={canvasRef} className="hc-canvas" tabIndex={0} aria-label="Hà Nội 3D đang vận hành" />
+
+      {app && (
+        <div className="hc-panel hc-hud hl-hud" role="status">
+          <b>{fmtClock(app.stats.hour)}</b>
+          <span>t = {fmtDur(app.stats.simTime)}</span>
+          {running && rn?.def ? (
+            <>
+              <span className="hc-dot" aria-hidden="true" />
+              <span>{rn.def.name} — {fmtDur(rn.t)} / {fmtDur(rn.def.durationS)}</span>
+            </>
+          ) : (
+            <span style={{ color: "#8be3a3" }}>Thành phố bình thường</span>
+          )}
+        </div>
+      )}
+
+      {app && !hidden && (
+        <aside className="hc-panel hc-left hl-left" aria-label="Điều khiển">
+          <h2 className="hc-title">Hà Nội sống</h2>
+          <div role="tablist" aria-label="Mục điều khiển" className="hl-tabs">
+            {TABS.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`hl-tab ${t.narrow ? "hl-narrow-only" : ""}`} onClick={() => setTab(t.id)}>
+                {t.label}
+                {t.id === "scenario" && running ? " ●" : ""}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" className="hl-tabpanel">
+            {tab === "city" && <CityTab app={app} />}
+            {tab === "params" && <ParamsTab app={app} />}
+            {tab === "scenario" && <ScenarioTab app={app} />}
+            {tab === "ai" && <AiTab app={app} />}
+            {tab === "result" && <ResultTab app={app} />}
+            {tab === "monitor" && <MonitorPanel app={app} />}
+          </div>
+        </aside>
+      )}
+
+      {app && !hidden && (
+        <aside className="hc-panel hc-right hl-right" aria-label="Thông số thực tế theo thời gian thực">
+          <div className="hc-h" style={{ marginTop: 0 }}>Thông số thực tế · thời gian thực</div>
+          <MonitorPanel app={app} />
+        </aside>
+      )}
+
+      {app && (
+        <button type="button" className="hc-btn hl-hide" onClick={() => setHidden((h) => !h)} aria-pressed={hidden}>
+          {hidden ? "Hiện bảng" : "Ẩn bảng"}
+        </button>
+      )}
+
+      {!app && !error && <div className="hc-loading">Đang dựng thành phố…</div>}
+      {error && (
+        <div className="hc-panel" style={{ top: "40%", left: "50%", transform: "translateX(-50%)", maxWidth: 560, borderColor: "#ef5350" }} role="alert">
+          {error}
+          <p className="hc-note">Trình duyệt cần bật WebGL để xem bản đồ 3D.</p>
+        </div>
+      )}
+    </div>
+  );
+}

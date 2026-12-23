@@ -1,0 +1,43 @@
+flowchart TB
+  subgraph DATA["Dữ liệu"]
+    CB["CityBundle<br/>city.json (tổng hợp: 880 nhà, 212 tuyến, 72 nút, 8 đèn, 1 tuyến metro)"]
+    WJ["orchestrator_weights.json<br/>hanoi-orchestrator-weights/1"]
+  end
+  subgraph CORE["Lõi mô phỏng — src/lib/hanoiLive (TypeScript, tất định, chạy được bằng tsx)"]
+    W["World<br/>đồ thị đường, vỉa hè, nhà, metro"]
+    SIG["Signals<br/>đèn 2 pha thích ứng"]
+    TR["Traffic<br/>IDM + xe máy lách làn"]
+    PED["Pedestrians"]
+    MET["Metro"]
+    AG["Agents<br/>gravity + MNL + chuỗi chặng"]
+    ENV["Environment<br/>Terrain · Weather · Flood · Structures<br/>Vegetation · Furniture · Debris · Surface"]
+    ENG["LiveEngine.step(dt = 0.5 s)"]
+  end
+  subgraph CTRL["Điều khiển"]
+    NN["NeuralOrchestrator<br/>MLP 16→32→16→8 + teacher + lá chắn"]
+    SC["ScenarioRunner<br/>14 sự kiện, 11 preset"]
+    AI["AiBridge<br/>OpenAI-compat · Anthropic · proxy · cục bộ"]
+    APP["LiveApp<br/>tham số · giám sát · kết quả"]
+  end
+  subgraph UI["Dựng hình + giao diện"]
+    LR["LiveRenderer + CityScene (Three.js)"]
+    REACT["HanoiLiveViewer (React)<br/>6 tab + bảng giám sát"]
+  end
+  CB --> W
+  W --> ENG
+  SIG --> ENG
+  TR --> ENG
+  PED --> ENG
+  MET --> ENG
+  AG --> ENG
+  ENV --> ENG
+  WJ --> NN
+  NN -->|"setControl (qua lá chắn)"| ENG
+  SC -->|"engine.scn + env"| ENG
+  AI -->|"Directive đã kiểm + người xác nhận"| APP
+  APP --> NN
+  APP --> SC
+  APP --> LR
+  ENG --> LR
+  APP --> REACT
+  LR --> REACT

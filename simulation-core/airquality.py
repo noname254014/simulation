@@ -65,8 +65,7 @@ def gaussian_plume(
 
 
 def aqi_pm25(c_ugm3: float) -> dict[str, Any]:
-    """US EPA AQI for PM2.5 (24h) — simplified linear segments.
-    """
+    """US EPA AQI for PM2.5 (24h); concentration truncated to 0.1 ug/m^3 as in the EPA table."""
     # (C_low, C_high, I_low, I_high)
     breakpoints = [
         (0.0, 12.0, 0, 50),
@@ -76,10 +75,11 @@ def aqi_pm25(c_ugm3: float) -> dict[str, Any]:
         (150.5, 250.4, 201, 300),
         (250.5, 500.4, 301, 500),
     ]
-    return _aqi_from_breakpoints(c_ugm3, breakpoints, "PM2.5")
+    return _aqi_from_breakpoints(c_ugm3, breakpoints, "PM2.5", decimals=1)
 
 
 def aqi_pm10(c_ugm3: float) -> dict[str, Any]:
+    """US EPA AQI for PM10 (24h); concentration truncated to 1 ug/m^3."""
     breakpoints = [
         (0.0, 54.0, 0, 50),
         (55.0, 154.0, 51, 100),
@@ -88,27 +88,26 @@ def aqi_pm10(c_ugm3: float) -> dict[str, Any]:
         (355.0, 424.0, 201, 300),
         (425.0, 604.0, 301, 500),
     ]
-    return _aqi_from_breakpoints(c_ugm3, breakpoints, "PM10")
+    return _aqi_from_breakpoints(c_ugm3, breakpoints, "PM10", decimals=0)
 
 
-def _aqi_from_breakpoints(c: float, bp: list, name: str) -> dict[str, Any]:
-    if c <= bp[0][0]:
-        aqi = 0
-    else:
-        aqi = 500
-        for clo, chi, ilo, ihi in bp:
-            if clo <= c <= chi:
-                aqi = (ihi - ilo) / (chi - clo) * (c - clo) + ilo
-                break
-            if c > chi:
-                continue
-        # above top breakpoint stays 500
+def _aqi_from_breakpoints(c: float, bp: list, name: str, decimals: int = 1) -> dict[str, Any]:
+    if not math.isfinite(c) or c < 0:
+        raise ValueError("concentration must be finite and non-negative.")
+    scale = 10 ** decimals
+    c_tab = math.floor(c * scale + 1e-9) / scale  # EPA truncation: leaves no gap between bands
+    aqi = 500.0  # above the top breakpoint the index is capped at 500
+    for clo, chi, ilo, ihi in bp:
+        if clo <= c_tab <= chi:
+            aqi = (ihi - ilo) / (chi - clo) * (c_tab - clo) + ilo
+            break
     category = (
         "Good" if aqi <= 50 else "Moderate" if aqi <= 100 else
         "Unhealthy for Sensitive Groups" if aqi <= 150 else
         "Unhealthy" if aqi <= 200 else "Very Unhealthy" if aqi <= 300 else "Hazardous"
     )
-    return {"pollutant": name, "concentration_ugm3": c, "aqi": round(aqi, 1), "category": category}
+    return {"pollutant": name, "concentration_ugm3": c, "aqi": round(aqi, 1), "category": category,
+            "capped": c_tab > bp[-1][1]}
 
 
 # ---------------------------------------------------------------------------
@@ -208,13 +207,17 @@ def leighton_no_no2_o3(
     Daytime only (j > 0). Golden: T=298.15 -> K=16.59 ppb;
     N=40, X=60 -> NO2=26.70, NO=13.30, O3=33.30 ppb.
     """
+    if not math.isfinite(temp_k) or temp_k <= 0 or j_no2 < 0 or nox_ppb < 0 or ox_ppb < 0:
+        raise ValueError("Require temp_k > 0, j_no2 >= 0, NOx >= 0, Ox >= 0.")
     k_no_o3 = 3.0e-12 * math.exp(-1500.0 / temp_k)  # cm^3/(molecule s)
     k_molec_cm3 = j_no2 / k_no_o3
-    # molecules/cm^3 -> ppb at ~1 atm, 298K: 1 ppb ~ 2.46e10 molec/cm^3 (U)
-    K_ppb = k_molec_cm3 / 2.46e10
+    # molecules/cm^3 -> ppb: 1 ppb = 2.46e10 molecules/cm^3 at 298.15 K, 1 atm, scaling as 1/T
+    # (ideal gas).  Doc values: K = 16.59 / 19.09 / 14.56 ppb at 298.15 / 288.15 / 308.15 K.
+    K_ppb = k_molec_cm3 / (2.46e10 * 298.15 / temp_k)
     N, X = nox_ppb, ox_ppb
+    # (N+X+K)^2 - 4NX = (N-X)^2 + K^2 + 2K(N+X) >= 0 for K >= 0: no clipping needed
     disc = (N + X + K_ppb) ** 2 - 4 * N * X
-    no2 = 0.5 * ((N + X + K_ppb) - math.sqrt(max(0.0, disc)))
+    no2 = 0.5 * ((N + X + K_ppb) - math.sqrt(disc))
     no = N - no2
     o3 = X - no2
     return {
@@ -224,6 +227,7 @@ def leighton_no_no2_o3(
         "o3_ppb": o3,
         "temp_k": temp_k,
         "j_no2": j_no2,
+        "night_upper_bound": j_no2 == 0.0,  # j = 0: model invalid, NO2 = min(NOx, Ox) is only an upper bound
         "note": "Daytime only; constants unverified in project (U).",
     }
 
@@ -273,28 +277,143 @@ def aqi_vn(sub_index: str, concentration: float) -> dict[str, Any]:
     return {"sub_index": sub_index, "concentration": c, "aqi": aqi, "label_vi": label}
 
 
-def nowcast_pm25(hourly_ugm3: list[float], hours: int = 12) -> dict[str, Any]:
+def nowcast_pm25(hourly_ugm3: list[float | None], hours: int = 12) -> dict[str, Any]:
     """US EPA NowCast for PM2.5 (spec 10.6, T).
 
     w* = c_min/c_max over the window, w = max(w*, 0.5);
-    NowCast = sum(w^i c_i) / sum(w^i), c_0 most recent.
+    NowCast = sum(w^i c_i) / sum(w^i), c_0 most recent; ``None`` marks a missing hour (it is skipped,
+    but keeps its position i so the age weights stay correct).
+    Requires >= 2 of the 3 most recent hours to have data, otherwise ValueError (no guessing).
     Golden: [48,52,60,75,90,85,70,66,60,58,55,50] -> 55.234;
     rising series -> 94.17 vs flat mean 39.83.
     """
-    series = list(hourly_ugm3[:hours])
-    if len(series) < 2:
-        raise ValueError("need at least 2 hourly concentrations")
-    cmax = max(series)
-    cmin = min(series)
+    window = list(hourly_ugm3[:hours])
+    present = [(i, float(c)) for i, c in enumerate(window) if c is not None]
+    if any(not math.isfinite(c) or c < 0 for _, c in present):
+        raise ValueError("hourly concentrations must be finite and non-negative.")
+    if sum(1 for i, _ in present if i < 3) < 2:
+        raise ValueError("NowCast needs at least 2 of the 3 most recent hours with data.")
+    vals = [c for _, c in present]
+    cmax, cmin = max(vals), min(vals)
     w_star = cmin / cmax if cmax > 0 else 0.0
     w = max(w_star, 0.5)
-    num = sum((w**i) * c for i, c in enumerate(series))
-    den = sum(w**i for i in range(len(series)))
+    num = sum((w**i) * c for i, c in present)
+    den = sum(w**i for i, _ in present)
     nc = num / den
     return {
         "nowcast_ugm3": nc,
-        "flat_mean_ugm3": sum(series) / len(series),
+        "flat_mean_ugm3": sum(vals) / len(vals),
         "weight_w": w,
-        "n_hours": len(series),
-        "note": "Requires >=2 of last 3 hours with data (caller checks).",
+        "n_hours": len(present),
+        "n_missing": len(window) - len(present),
     }
+
+
+# ---------------------------------------------------------------------------
+# DOC-02 §10.2, §10.4 completion: Pasquill class, stability policy (E-F -> D + flag), wind profile,
+# road emission bridge, plume validity flags, overall AQI = max of sub-indices.
+# ---------------------------------------------------------------------------
+# Rows: wind speed bands; columns: day strong / moderate / slight, night (thin cloud or >= 4/8) / (<= 3/8).
+_PASQUILL = [
+    (2.0, ("A", "A-B", "B", None, None)),
+    (3.0, ("A-B", "B", "C", "E", "F")),
+    (5.0, ("B", "B-C", "C", "D", "E")),
+    (6.0, ("C", "C-D", "D", "D", "D")),
+    (math.inf, ("C", "D", "D", "D", "D")),
+]
+_DAY_COL = {"strong": 0, "moderate": 1, "slight": 2}
+_NIGHT_COL = {"cloudy": 3, "clear": 4}
+_WIND_EXPONENT = {"AB": 0.15, "C": 0.20, "D": 0.25}  # EPA ISC urban, U for Hanoi
+
+
+def pasquill_class(wind_ms: float, *, daytime: bool, insolation: str | None = None, night_cloud: str | None = None) -> str | None:
+    """Pasquill stability class from surface wind and insolation / cloud (§10.4, T).
+
+    ``insolation`` in {"strong","moderate","slight"} (day); ``night_cloud`` in {"cloudy","clear"}
+    ("cloudy" = thin overcast or >= 4/8 low cloud, "clear" = <= 3/8).  Returns None where the table has
+    no entry (night, wind < 2 m/s): AIR must not run then, it never guesses.
+    """
+    if not math.isfinite(wind_ms) or wind_ms < 0:
+        raise ValueError("wind speed must be finite and non-negative.")
+    if daytime:
+        if insolation not in _DAY_COL:
+            raise ValueError("daytime requires insolation 'strong', 'moderate' or 'slight'.")
+        col = _DAY_COL[insolation]
+    else:
+        if night_cloud not in _NIGHT_COL:
+            raise ValueError("night requires night_cloud 'cloudy' or 'clear'.")
+        col = _NIGHT_COL[night_cloud]
+    for upper, row in _PASQUILL:
+        if wind_ms < upper or (wind_ms == upper and upper == math.inf):
+            return row[col]
+    return None  # pragma: no cover
+
+
+def resolve_stability_group(pasquill: str) -> dict[str, Any]:
+    """Map a Pasquill class to a verified Briggs group (§10.3 policy).
+
+    A, A-B, B -> "AB";  B-C -> "C";  C -> "C";  C-D -> "D";  D -> "D" (intermediate classes take the more
+    stable neighbour: higher concentration, conservative; U).  E and F are not closed (conflicting
+    coefficients): the D group is used and ``stability_unverified`` is set (night values tend to be
+    under-estimated).
+    """
+    table = {"A": "AB", "A-B": "AB", "B": "AB", "B-C": "C", "C": "C", "C-D": "D", "D": "D"}
+    if pasquill in table:
+        return {"group": table[pasquill], "stability_unverified": False}
+    if pasquill in ("E", "F", "E-F"):
+        return {"group": "D", "stability_unverified": True}
+    raise ValueError(f"unknown Pasquill class {pasquill!r}")
+
+
+def wind_at_height(u_ref: float, z_m: float, z_ref_m: float, group: str) -> float:
+    """Power-law wind profile u(z) = u_ref (z / z_ref)^p, p = 0.15 / 0.20 / 0.25 for AB / C / D (§10.4)."""
+    if group not in _WIND_EXPONENT:
+        raise ValueError("group must be 'AB', 'C' or 'D'.")
+    if u_ref < 0 or z_m <= 0 or z_ref_m <= 0:
+        raise ValueError("Require u_ref >= 0 and z, z_ref > 0.")
+    return u_ref * (z_m / z_ref_m) ** _WIND_EXPONENT[group]
+
+
+def road_emission_g_per_m_s(
+    pcu_per_s: float,
+    shares: dict[str, float],
+    ef_g_per_veh_km: dict[str, float],
+    pce_mean: float,
+) -> float:
+    """Line-source strength q_l = (1/1000) sum_k EF_k n_k, n_k = s_k y / PCE_mean [veh/s]  (§10.2).
+
+    EF in g/(veh km) at the link's mean speed (placeholder table, U); result in g/(m s).
+    """
+    if pcu_per_s < 0 or pce_mean <= 0:
+        raise ValueError("Require pcu_per_s >= 0 and pce_mean > 0.")
+    if abs(sum(shares.values()) - 1.0) > 1e-6 or any(v < 0 for v in shares.values()):
+        raise ValueError("vehicle shares must be non-negative and sum to 1.")
+    if set(ef_g_per_veh_km) < set(shares) or any(v < 0 for v in ef_g_per_veh_km.values()):
+        raise ValueError("emission factors must be given, non-negative, for every vehicle class.")
+    return sum(ef_g_per_veh_km[k] * shares[k] * pcu_per_s / pce_mean for k in shares) / 1000.0
+
+
+def plume_domain_flags(x_m: float, u_ms: float) -> list[str]:
+    """Validity flags of the Gauss plume (§10.3): x in [100 m, ~10 km], u >= 1 m/s."""
+    flags = []
+    if x_m < 100.0:
+        flags.append("x_below_100m")
+    if x_m > 10_000.0:
+        flags.append("x_above_10km")
+    if u_ms < 1.0:
+        flags.append("calm_wind")
+    return flags
+
+
+def aqi_overall(pm25_ugm3: float | None = None, no2_ugm3: float | None = None) -> dict[str, Any]:
+    """AQI = max of the available sub-indices (§10.6, EV-026)."""
+    subs: dict[str, dict[str, Any]] = {}
+    if pm25_ugm3 is not None:
+        subs["PM2.5"] = aqi_vn("PM2.5", pm25_ugm3)
+    if no2_ugm3 is not None:
+        subs["NO2"] = aqi_vn("NO2", no2_ugm3)
+    if not subs:
+        raise ValueError("at least one pollutant concentration is required.")
+    dominant = max(subs, key=lambda k: (subs[k]["aqi"], k == "PM2.5"))
+    return {"aqi": subs[dominant]["aqi"], "label_vi": subs[dominant]["label_vi"],
+            "dominant": dominant, "sub_indices": subs}

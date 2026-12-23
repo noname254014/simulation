@@ -1,0 +1,69 @@
+$ /home/claude/simulation/node_modules/.bin/tsx tools/env_test.ts
+grid 139x91 cells (12.6k), z range -1.00..7.81 m, bank cells 178
+paved cells 1560, cells with >50% building cover 2125
+1) rain 100 mm/h for 30 min then drain 30 min
+  [rain100] t=600s vol=64548 m3 max=0.16 m meanWet=0.04 inund=0.012 km2 massErr=8.1e-4
+  [rain100] t=1200s vol=127891 m3 max=0.34 m meanWet=0.07 inund=0.334 km2 massErr=8.2e-4
+  [rain100] t=1800s vol=191178 m3 max=0.51 m meanWet=0.09 inund=0.826 km2 massErr=8.1e-4
+  [rain100] t=2400s vol=181763 m3 max=0.57 m meanWet=0.11 inund=0.853 km2 massErr=1.1e-3
+  [rain100] t=3000s vol=174435 m3 max=0.59 m meanWet=0.12 inund=0.832 km2 massErr=1.4e-3
+  [rain100] t=3600s vol=168245 m3 max=0.60 m meanWet=0.13 inund=0.794 km2 massErr=1.6e-3
+  [rain100] t=4200s vol=162724 m3 max=0.61 m meanWet=0.13 inund=0.761 km2 massErr=1.9e-3
+  [rain100] t=4800s vol=157672 m3 max=0.60 m meanWet=0.13 inund=0.730 km2 massErr=2.2e-3
+  [rain100] t=5400s vol=153038 m3 max=0.59 m meanWet=0.14 inund=0.700 km2 massErr=2.5e-3
+  [rain100] t=6000s vol=148760 m3 max=0.58 m meanWet=0.14 inund=0.676 km2 massErr=2.8e-3
+  [rain100] t=6600s vol=144761 m3 max=0.59 m meanWet=0.14 inund=0.649 km2 massErr=3.0e-3
+  [rain100] done in 35090 ms (2.44 ms/step)
+2) rain 50 mm/h for 30 min
+  [rain50] t=600s vol=28917 m3 max=0.11 m meanWet=0.04 inund=0.000 km2 massErr=1.7e-3
+  [rain50] t=1200s vol=55814 m3 max=0.17 m meanWet=0.05 inund=0.022 km2 massErr=1.7e-3
+  [rain50] t=1800s vol=82842 m3 max=0.26 m meanWet=0.06 inund=0.142 km2 massErr=1.7e-3
+  [rain50] t=2400s vol=74796 m3 max=0.33 m meanWet=0.07 inund=0.214 km2 massErr=2.3e-3
+  [rain50] t=3000s vol=69162 m3 max=0.36 m meanWet=0.08 inund=0.234 km2 massErr=2.8e-3
+  [rain50] done in 18442 ms (2.56 ms/step)
+monotone: max depth 100 mm/h (0.59) >= 50 mm/h (0.36): true
+3) river overflow Q=400 m3/s for 1 h (no rain)
+  [river400] t=600s vol=239786 m3 max=1.07 m meanWet=0.43 inund=0.532 km2 massErr=2.6e-4
+  [river400] t=1200s vol=478839 m3 max=1.41 m meanWet=0.56 inund=0.885 km2 massErr=2.6e-4
+  [river400] t=1800s vol=717259 m3 max=1.56 m meanWet=0.67 inund=1.164 km2 massErr=2.6e-4
+  [river400] t=2400s vol=955123 m3 max=1.70 m meanWet=0.78 inund=1.385 km2 massErr=2.6e-4
+  [river400] t=3000s vol=1192538 m3 max=1.86 m meanWet=0.88 inund=1.560 km2 massErr=2.7e-4
+  [river400] t=3600s vol=1429357 m3 max=2.02 m meanWet=0.97 inund=1.713 km2 massErr=2.7e-4
+  [river400] t=4200s vol=1426008 m3 max=1.99 m meanWet=0.92 inund=1.802 km2 massErr=2.9e-4
+  [river400] t=4800s vol=1422570 m3 max=1.98 m meanWet=0.91 inund=1.823 km2 massErr=3.4e-4
+  [river400] done in 15278 ms (1.41 ms/step)
+4) dry control (no sources): volume must stay 0
+  [dry] done in 867 ms (0.72 ms/step)
+dry volume 0.000 m3
+                     ..XXXXXX###XX###### ~~~~~ 
+                     .xxXXXXXX#XX####### ~~~~~ 
+                     ..x.xXXXXXX######## ~~~~~ 
+                     . . xXXXxxXXX###### ~~~~~ 
+                     .  .xxXXxxX######## ~~~~~ 
+                          xXXXxxX####### ~~~~~ 
+                           xxxxX######## ~~~~~ 
+                          xxxXxXXX###### ~~~~~ 
+                        .xXXXX##XX###### ~~~~~ 
+                       .xXX#X##XXxX##### ~~~~~ 
+                   oo...xxXXXX##XX###### ~~~~~ 
+                  ooo  xxxxxxX##X####### ~~~~~ 
+                   oo .xXXxxXXX#######XX ~~~~~ 
+                       xxx.xX#X########X ~~~~~ 
+                      .xXX...XX#######X# ~~~~~ 
+                       .xx  xX########## ~~~~~ 
+                       .xxxxXX#########X ~~~~~ 
+                        xXXX##########XX ~~~~~ 
+                        .XXX###########X ~~~~~ 
+                       .xxX#X#########X# ~~~~~ 
+                         xXXXXXX#####X## ~~~~~ 
+                         xXXXXXX##XXX### ~~~~~ 
+                         .X#XXX#XXXXX### ~~~~~ 
+                       ..xXX###X#XXXX### ~~~~~ 
+                      . .XXX####X#X#XXX# ~~~~~ 
+                     xxx.xX#####X#XXX### ~~~~~ 
+                     XXx.xxXXXX#X#X##### ~~~~~ 
+                    xxxx.xxXxXXX#XX#X### ~~~~~ 
+                     xx..xXXXXX######### ~~~~~ 
+                       x.xXX#X#X######## ~~~~~ 
+                      ..xX############## ~~~~~ 
+[exit code 0]

@@ -9,7 +9,6 @@ Includes classic Pigou and Braess examples from the spec for golden tests.
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 
@@ -28,60 +27,53 @@ def price_of_anarchy(total_cost_ue: float, total_cost_so: float) -> float:
 
 
 def pigou_example() -> dict[str, Any]:
-    """Two parallel links: latency x and constant 1; total flow 1.
+    """Two parallel links: latency x and constant 1; total flow 1 (§4.4, computed, not hard-coded).
 
-    UE: x=1 (all on variable link), cost = 1*1 + 0 = 1 per unit => C_UE = 1.
-    SO: x=0.5 => C_SO = 0.5*0.5 + 0.5*1 = 0.75. PoA = 4/3.
+    UE: x = 1 on the variable link, C_UE = 1.  SO: x = 0.5, C_SO = 0.75.  PoA = 4/3 (the p = 1 bound).
+    Solved in ``traffic_equilibrium`` (marginal costs for SO).
     """
-    x_ue = 1.0
-    x_so = 0.5
-    c_ue = x_ue * x_ue + (1 - x_ue) * 1.0
-    c_so = x_so * x_so + (1 - x_so) * 1.0
+    import traffic_equilibrium as te
+
+    links, demands = te.pigou_network(1.0)
+    both = te.price_of_anarchy(links, demands)
+    ue, so = both["ue"], both["so"]
     return {
-        "ue_flow_variable": x_ue,
-        "so_flow_variable": x_so,
-        "cost_ue": c_ue,
-        "cost_so": c_so,
-        "poa": c_ue / c_so,
-        "expected_poa": 4.0 / 3.0,
+        "ue_flow_variable": ue["link_flows"]["var"],
+        "so_flow_variable": so["link_flows"]["var"],
+        "cost_ue": ue["total_cost"],
+        "cost_so": so["total_cost"],
+        "poa": both["poa"],
+        "expected_poa": poa_bound(1),
     }
 
 
 def braess_example(N: float = 4000.0) -> dict[str, Any]:
-    """Classic Braess network (§4.4).
+    """Braess network (§4.4): edges s->A and B->t cost x/100, A->t and s->B cost 45, shortcut A->B cost 0.
 
-    Two routes s->A->t and s->B->t each with latency x/100 + 45 (x = flow);
-    shortcut A->B with latency 0. At UE after adding shortcut all N use
-    s->A->B->t costing 2*(N/100) = 80 min. SO shifts u=f3/2=250 to shortcut.
-    Returns analytic values.
+    Computed for any N (UE and SO by path equilibration): N = 4000 gives UE 65 min without the shortcut, 80 with it,
+    and SO 64.6875 min/veh (f1 = f2 = 1750, f3 = 500, total 258 750).  The "paradox ratio" is UE(with)/UE(without);
+    ``poa_after`` = UE(with shortcut) / SO(with shortcut).
     """
-    # Pre-shortcut UE: each of two routes carries N/2; latency = (N/2)/100 + 45
-    pre = N / 2 / 100.0 + 45.0  # 65 for N=4000
-    # Post-shortcut UE: all flow on s-A-B-t; latency = 2*(N/100) = 80
-    post_ue = 2.0 * (N / 100.0)
-    # SO: f1=f2=(N-u)/2, f3=u; cost = ... optimum u=N/8? spec: u=f3/2=250
-    # spec example: N=4000 -> u=250, total cost 258750 -> 64.6875/veh
-    u = N / 16.0  # 250 for N=4000
-    f1 = f2 = (N - u) / 2.0
-    # total cost = f1*(f1/100+45) + f2*(f2/100+45) + f3*0 ; f3 = 2u? spec uses f3=500?
-    # Per spec: f3 = 500 (=2u), routes f1=f2=1750. latency via shortcut path = 2*17.5=35?
-    # Recompute directly: cost per vehicle on route i = f_i/100 + 45 each for two edges
-    # Actually spec: edges x/100 and constant 45 on each of two parallel branches.
-    # With shortcut carrying f3=500 split? Follow spec numbers literally:
-    f3 = 2 * u  # 500
-    f1 = f2 = 1750.0 if N == 4000 else (N - f3) / 2.0
-    # route cost: two edges each contributing f_edge/100 + 45/2? Use spec result:
-    total_cost = 258750.0 if N == 4000 else None
-    result = {
-        "pre_shortcut_ue_minutes": pre,
-        "post_shortcut_ue_minutes": post_ue,
-        "braess_ratio": post_ue / pre,
-        "so_minutes_per_vehicle": 64.6875 if N == 4000 else None,
-        "poa_after": (post_ue / 64.6875) if N == 4000 else None,
-        "spec_total_cost_so": total_cost,
-        "note": "Analytic classic values for N=4000; general-N branch approximate (U).",
+    import traffic_equilibrium as te
+
+    if not N > 0:
+        raise ValueError("N must be positive.")
+    links0, demands = te.braess_network(N, with_shortcut=False)
+    kw = {"algorithm": "path_equilibration", "rg_tol": 1e-10, "max_iterations": 2000}
+    pre = te.solve_equilibrium(links0, demands, objective="ue", **kw)
+    links1, _ = te.braess_network(N, with_shortcut=True)
+    post = te.solve_equilibrium(links1, demands, objective="ue", **kw)
+    so = te.solve_equilibrium(links1, demands, objective="so", **kw)
+    return {
+        "pre_shortcut_ue_minutes": pre["mean_travel_time"],
+        "post_shortcut_ue_minutes": post["mean_travel_time"],
+        "braess_ratio": post["mean_travel_time"] / pre["mean_travel_time"],
+        "so_minutes_per_vehicle": so["mean_travel_time"],
+        "poa_after": post["total_cost"] / so["total_cost"],
+        "spec_total_cost_so": so["total_cost"],
+        "converged": bool(pre["converged"] and post["converged"] and so["converged"]),
+        "note": "Computed on the Braess graph (section 4.4); values for N = 4000 match the spec.",
     }
-    return result
 
 
 def stackelberg_price_of_anarchy_bound() -> float:

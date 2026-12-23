@@ -1,0 +1,43 @@
+classDiagram
+  class LiveEngine {
+    +step(dt)
+    +setControl(c)
+    +kpi() Kpi
+    +ctrl Control
+    +scn ScenarioInputs
+    +heldStations Set
+  }
+  class World
+  class Router
+  class Signals
+  class Traffic
+  class Metro
+  class Agents
+  class Environment
+  class Terrain
+  class Weather
+  class Flood
+  class Structures
+  class Vegetation
+  class Furniture
+  class Debris
+  class Surface
+  LiveEngine *-- World
+  LiveEngine *-- Router
+  LiveEngine *-- Signals
+  LiveEngine *-- Traffic
+  LiveEngine *-- Metro
+  LiveEngine *-- Agents
+  LiveEngine *-- Environment
+  Environment *-- Terrain
+  Environment *-- Weather
+  Environment *-- Flood
+  Environment *-- Structures
+  Environment *-- Vegetation
+  Environment *-- Furniture
+  Environment *-- Debris
+  Environment *-- Surface
+  Agents ..> Traffic : spawn xe
+  Agents ..> Metro : enqueue
+  Traffic ..> Signals : khung đèn
+  Environment ..> Traffic : vật cản, speedFactor

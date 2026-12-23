@@ -1,0 +1,12 @@
+{
+ "cycleLoad": 0.8502489443486526,
+ "adaptLoad": 1.137188221239788,
+ "speedStorm": 0.3626549214980676,
+ "demandStorm": 0.3926061019214897,
+ "metroRain": -0.2,
+ "dwellCrowd": 0.3663105059695997,
+ "riskStorm": 0.4725234723944748,
+ "shelterStorm": 0.6318677779754642,
+ "floodDemand": 0.0834222265497367,
+ "nightRelax": 0.14443087077837616
+}

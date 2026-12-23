@@ -78,6 +78,7 @@ export function createAnalysisRouter(engine: SimulatorClient = simulatorClient) 
     limit: 10,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (_req, res) => res.locals.user!.id, // per user (mounted after requireAuth)
     handler: (_req, _res, next) => {
       next(new HttpError(429, "ANALYSIS_RATE_LIMITED", "Too many analysis requests. Try again later."));
     },

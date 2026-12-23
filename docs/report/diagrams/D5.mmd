@@ -1,0 +1,25 @@
+flowchart TB
+  subgraph LOOP["Vòng điều khiển (mỗi 15 s mô phỏng)"]
+    K["Kpi + EnvKpi"] --> F["features.ts<br/>16 số đã chuẩn hóa cố định"]
+    F --> P{"mode"}
+    P -->|"off"| N["NEUTRAL_CONTROL"]
+    P -->|"teacher"| T["teacherControl(f, θ)"]
+    P -->|"nn"| M["Mlp.forward<br/>16→32→16→8 tanh, tanh, sigmoid"]
+    T --> U["fromU: [0,1] → khoảng thật"]
+    M --> U
+    U --> H["trộn gợi ý AI<br/>trọng số ≤ 0,8, hết hạn"]
+    N --> SH
+    H --> SH["shield: kẹp biên · giới hạn tốc độ đổi · luật cứng<br/>(mất điện: giữ nguyên đèn; trời quang: không bóp nhu cầu)"]
+    SH --> SC["LiveEngine.setControl"]
+  end
+  subgraph TRAIN["Huấn luyện (ngoại tuyến)"]
+    CEM["nn_tune.ts — CEM trên θ (10 hệ số)<br/>mục tiêu: J(θ) − J(off)"] --> TH["theta_best.json → DEFAULT_THETA"]
+    TH --> ROLL["nn_job.ts: rollout teacher<br/>(đặc trưng, nhãn U)"]
+    ROLL --> BC["neural_orchestrator.py train<br/>Adam, MSE, numpy"]
+    BC --> WJ["orchestrator_weights.json"]
+    WJ --> DAG["DAgger: chạy mode nn trộn β, gán nhãn teacher"]
+    DAG --> BC
+    WJ --> EVAL["nn_eval.ts: off / teacher / nn<br/>seed và tỉ lệ giữ ngoài"]
+  end
+  WJ -.-> M
+  TH -.-> T

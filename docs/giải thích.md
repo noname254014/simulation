@@ -187,7 +187,7 @@ $env:ADMIN_PASSWORD="<strong-password>"
 npm run db:seed-admin
 ```
 
-Đăng ký public luôn được gán role `analyst`; client không thể tự gửi role admin.
+Đăng ký public luôn được gán role `viewer` (chỉ xem); admin cấp `analyst`. Client không thể tự gửi role.
 
 ### 4.5. Các lệnh kiểm tra
 
@@ -242,7 +242,7 @@ sequenceDiagram
     PY-->>API: EngineResult JSON
     API->>DB: insert SimulationRun + AuditEvent
     API->>WS: emitRunEvent(completed)
-    WS-->>FE: broadcast simulation.run.completed
+    WS-->>FE: simulation.run.completed (chủ lượt chạy, admin)
     API-->>FE: 201 + run document
     FE->>FE: invalidateTags(["Run"]) → refetch → biểu đồ
 ```
@@ -535,7 +535,7 @@ flowchart LR
 | Method | Endpoint | Công việc |
 |---|---|---|
 | GET | `/api/v1/health` | Health MongoDB + simulator + optional Redis |
-| POST | `/api/v1/auth/register` | Tạo analyst + session |
+| POST | `/api/v1/auth/register` | Tạo viewer + session |
 | POST | `/api/v1/auth/login` | Đăng nhập |
 | GET | `/api/v1/auth/me` | Lấy user hiện tại |
 | POST | `/api/v1/auth/logout` | Revoke session và clear cookie |
@@ -673,7 +673,7 @@ Bảng này liệt kê component, declaration có tên và callback quan trọng
 - `index.ts`: import `.env` đã load từ process/launcher, connect DB, tạo app/server, gắn WebSocket, lắng nghe host/port và shutdown.
 - `app.ts::createApp()`: lắp Helmet, cookie parser, JSON body parser, same-origin protection, API router, production static files và error handler.
 - `db.ts::connectDatabase()/disconnectDatabase()`: mở và đóng Mongoose.
-- `seedAdmin.ts::ensureAdminAccount()`: tự chạy khi API boot — tạo/nâng cấp admin từ `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_USERNAME`, hoặc fallback admin mặc định (username `admin`) khi không có env; đồng bộ lại password hash nếu env thay đổi.
+- `seedAdmin.ts::ensureAdminAccount()`: tự chạy khi API boot — tạo/nâng cấp admin từ `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`ADMIN_USERNAME`, không làm gì nếu thiếu cả hai (không có admin mặc định); đồng bộ lại password hash nếu env thay đổi và huỷ các phiên cũ.
 
 ### 11.2. Middleware và services
 
@@ -701,7 +701,7 @@ Các file trong `models/` định nghĩa Mongoose schema/interface, indexes và 
 
 ### 11.5. WebSocket events
 
-`lib/events.ts` cung cấp in-process pub/sub. `ws.ts` xác thực session trong handshake và broadcast event. `lib/redis.ts` có thể chuyển event qua Redis nếu cấu hình; nếu không, event chỉ đi giữa client của cùng API process.
+`lib/events.ts` cung cấp in-process pub/sub. `ws.ts` xác thực session trong handshake và chỉ chuyển event cho người khởi chạy lượt đó và admin. `lib/redis.ts` có thể chuyển event qua Redis nếu cấu hình; nếu không, event chỉ đi giữa client của cùng API process.
 
 ### 11.6. API function catalogue
 
@@ -1637,7 +1637,7 @@ sequenceDiagram
     P->>P: run_scenario: CTM↔Flood-lite↔impact
     P-->>E: EngineResult + snapshots + sha256
     E->>M: SimulationRun + AuditEvent
-    E->>W: emit completed → broadcast
+    E->>W: emit completed → chủ lượt chạy, admin
     E-->>V: 201 run document
     V->>V: charts + invalidate Run tags
 ```
@@ -1775,7 +1775,7 @@ Bảng dưới liệt kê các file của snapshot, loại trừ `__pycache__`, 
 | [`backend/api/src/services/scenarioValidation.ts`](backend/api/src/services/scenarioValidation.ts) | Chuẩn hóa và kiểm tra kiểu/miền của ScenarioInput và IDF params. |
 | [`backend/api/src/services/simulatorClient.ts`](backend/api/src/services/simulatorClient.ts) | HTTP client nội bộ Express→Python; gắn token và kiểm tra JSON/schema đầu ra. |
 | [`backend/api/src/types/express.d.ts`](backend/api/src/types/express.d.ts) | Mở rộng Express locals/request types cho user/session đã xác thực. |
-| [`backend/api/src/ws.ts`](backend/api/src/ws.ts) | WebSocket hub /ws, xác thực cookie phiên khi upgrade và broadcast run events. |
+| [`backend/api/src/ws.ts`](backend/api/src/ws.ts) | WebSocket hub /ws, xác thực cookie phiên khi upgrade và gửi run events cho chủ lượt chạy và admin. |
 | [`backend/api/test/api.integration.test.ts`](../_hanoi-city-os-archive/backend/api/test/api.integration.test.ts) | Integration tests với Mongo test DB: auth, RBAC, ownership, scenario, run, replay và admin. |
 | [`backend/api/tsconfig.json`](backend/api/tsconfig.json) | Cấu hình TypeScript cho backend/API. |
 | [`simulation-core/airquality.py`](simulation-core/airquality.py) | MOD-AIR: Gaussian plume dispersion and AQI (§10, simplified). |

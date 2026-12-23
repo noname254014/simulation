@@ -42,7 +42,7 @@ const userSchema = new Schema<UserFields>(
     role: {
       type: String,
       enum: ["viewer", "analyst", "admin"],
-      default: "analyst",
+      default: "viewer",
       required: true,
     },
   },

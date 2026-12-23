@@ -4,10 +4,11 @@ API local có prefix `/api/v1`; JSON lỗi dùng `application/problem+json` vớ
 
 ## Xác thực và vai trò
 
-- Đăng ký tạo vai trò `analyst`; `role` gửi từ client bị từ chối.
+- Đăng ký tạo vai trò `viewer`; `role` gửi từ client bị từ chối. Admin cấp `analyst` qua `PATCH /admin/users/:id/role`.
+- Hạn mức chạy mô phỏng/replay và `/analysis` (10/phút mỗi loại) tính theo người dùng; đăng ký/đăng nhập tính theo IP.
 - Đăng nhập tạo cookie `hcos_session` HttpOnly, SameSite=Strict; MongoDB chỉ lưu SHA-256 của token và tự hết hạn phiên bằng TTL index.
 - `viewer`: đọc dữ liệu được phép; `analyst`: tạo/sửa/xóa kịch bản và chạy/replay mô phỏng; `admin`: quyền analyst cùng quản lý người dùng/toàn bộ dữ liệu.
-- Admin đầu tiên được tạo qua `npm run db:seed-admin` với `ADMIN_EMAIL` và `ADMIN_PASSWORD` truyền bằng biến môi trường.
+- Không có tài khoản mặc định. Admin được tạo khi API khởi động, hoặc qua `npm run db:seed-admin`, và chỉ khi có đủ biến môi trường `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
 - Phiên vẫn lưu trong MongoDB (TTL index). Redis là **tùy chọn**: đặt `REDIS_URL` để bật pub/sub đồng bộ sự kiện WebSocket giữa nhiều instance API và báo `redis:"ok"` trong `/health`; không đặt thì API chạy hoàn toàn trên MongoDB.
 
 ## Điểm cuối
@@ -37,7 +38,7 @@ API local có prefix `/api/v1`; JSON lỗi dùng `application/problem+json` vớ
 
 ## WebSocket `/ws`
 
-Endpoint realtime ngoài prefix REST, dùng chung HTTP server của API. Client kết nối `ws://<host>:4000/ws` kèm cookie `hcos_session` (trình duyệt tự gửi cookie same-origin). Sau khi xác thực server gửi `{"type":"connection.ready"}` rồi broadcast các sự kiện vòng đời lượt chạy tới mọi client đã đăng nhập:
+Endpoint realtime ngoài prefix REST, dùng chung HTTP server của API. Client kết nối `ws://<host>:4000/ws` kèm cookie `hcos_session` (trình duyệt tự gửi cookie same-origin). Sau khi xác thực server gửi `{"type":"connection.ready"}` rồi gửi sự kiện vòng đời lượt chạy cho đúng người khởi chạy và cho admin:
 
 | type | Ý nghĩa |
 |---|---|

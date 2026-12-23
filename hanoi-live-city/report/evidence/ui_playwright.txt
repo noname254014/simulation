@@ -1,0 +1,29 @@
+ok  1. 5 tab chính hiển thị
+ok  2. thành phố yên bình chạy 600 s mô phỏng (1691 ms), monitor 121 điểm, 97 xe
+ok  3. bảng thông số: số cư dân 3500 → 800, khởi tạo lại thành công
+ok  4. trình dựng kịch bản: sự kiện mưa chạy (t=750 s, mưa 73 mm/h)
+ok  5. bảng thông số bị khóa trong lúc kịch bản chạy
+ok  6. dừng kịch bản → có kết quả trước/sau
+ok  7. AI (bộ cục bộ): phase=start, ok=true, decision=pending
+ok  8. áp dụng đề xuất AI sau khi người dùng xác nhận → decision = applied
+ok  9. bão + mất điện: giữa kịch bản điện = 0, mưa 220 mm/h, gió 26.0 m/s; kịch bản kết thúc, AI: end:-, start:true, advanced:true, start:true
+      đỉnh: {"rainMmH":219.99999999999915,"windMps":34.913057370353044,"gustPeak":39.42139251354826,"maxDepth":1.795005202293396,"inundatedKm2":3.1672,"roadsClosed":0,"roadsFlooded":138,"queued":11,"stalled":11,"stranded":6,"pedsOut":2990,"signalsDark":8,"minSpeedRatio":0,"minPassable":0.34905660377358494}
+      | Nhà hư hại từ mức vừa (DS≥2) 0 640 nhà
+      | Kính vỡ trung bình 0,0 53,8 %
+      | Mái bị bay trung bình 0,0 37,8 %
+      | Nhà bị ngập tầng trệt 0 259 nhà
+      | CÂY & VẬT THỂ TRƯỚC SAU
+      | Cây đổ chắn đường 0 1.669 cây
+      | Cây đã được dọn 0 20 cây
+      | Cột đèn đổ 0 768 cột
+      | Biển quảng cáo rơi 0 74 biển
+      | Rác / mảnh vỡ trên mặt đất 700 259 vật
+      | Diện tích ngập 0,000 2,773 km²
+      | Độ sâu ngập lớn nhất 0,00 1,79 m
+      | Đoạn đường ngập > 0,3 m 0 119 đoạn
+      | Đèn tín hiệu tắt 0 0 ngã tư
+      | CON NGƯỜI TRƯỚC SAU
+      | Người đang ở ngoài trời 1 2.960 người
+      | Người mắc kẹt 0 2 người
+ok  10. không có lỗi console của ứng dụng (lỗi tải phông Google do mạng sandbox chặn được bỏ qua)
+UI SMOKE PASSED (10 checks)

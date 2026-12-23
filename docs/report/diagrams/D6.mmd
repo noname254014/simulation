@@ -1,0 +1,30 @@
+sequenceDiagram
+  autonumber
+  actor U as Người dùng
+  participant T as AiTab (React)
+  participant L as LiveApp.askAi
+  participant B as AiBridge.ask
+  participant P as Provider (OpenAI-compat / Anthropic / proxy / cục bộ)
+  participant X as ai-proxy.mjs (giữ khóa)
+  participant Q as LLM bên ngoài
+  U->>T: prompt (hoặc tự động khi kịch bản bắt đầu / kết thúc)
+  T->>L: askAi(phase, prompt, result?)
+  L->>B: snapshot thành phố (CitySnapshot)
+  B->>B: prompts.ts: dữ liệu trong thẻ city_data, yêu cầu trong user_request
+  B->>P: call(AiRequest: system, user, maxTokens, temperature, signal)
+  alt dùng proxy
+    P->>X: POST 127.0.0.1:8787 (giới hạn 64 KB, CORS allow-list, rate-limit)
+    X->>Q: gọi API kèm khóa trong biến môi trường
+    Q-->>X: văn bản
+    X-->>P: văn bản (không log khóa)
+  else gọi trực tiếp
+    P->>Q: gọi API bằng khóa người dùng nhập (chỉ ở bộ nhớ)
+    Q-->>P: văn bản
+  end
+  P-->>B: văn bản
+  B->>B: extractJson → validateDirective (kẹp biên, ≤12 tham số, ≤40 sự kiện, weight ≤ 0,8)
+  B-->>L: AiOutcome (lời giải thích + Directive + cảnh báo + nhãn "không phải LLM" nếu cục bộ)
+  L-->>T: AiEntry (decision = pending)
+  U->>T: Áp dụng / Bỏ qua
+  T->>L: applyProposal(entry, {control, params, events})
+  L->>L: control → orch.setHint (qua lá chắn), params → draft, events → builder / kịch bản AI

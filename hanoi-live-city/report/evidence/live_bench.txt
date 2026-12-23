@@ -1,0 +1,9 @@
+$ /home/claude/simulation/node_modules/.bin/tsx tools/live_bench.ts
+built world+engine in 93 ms: 3500 agents, 212 links, 880 buildings
+t=10min h=9.7 inside=3041 walk=342 drive=95 wMetro=14 ride=8 | veh=95 v=32.9km/h ratio=0.87 q=4 | trips=263 mean=3.5min w/m/c/t=355/262/30/75 canc=0
+t=20min h=9.8 inside=2759 walk=570 drive=139 wMetro=14 ride=18 | veh=138 v=29.2km/h ratio=0.85 q=13 | trips=849 mean=5.0min w/m/c/t=759/597/62/171 canc=0
+t=30min h=10.0 inside=2605 walk=698 drive=158 wMetro=39 ride=0 | veh=157 v=28.8km/h ratio=0.83 q=12 | trips=1756 mean=6.2min w/m/c/t=1240/1030/96/284 canc=0
+t=40min h=10.2 inside=2425 walk=866 drive=175 wMetro=25 ride=8 | veh=175 v=30.8km/h ratio=0.87 q=6 | trips=2830 mean=6.9min w/m/c/t=1815/1513/154/423 canc=0
+t=50min h=10.3 inside=2516 walk=810 drive=105 wMetro=35 ride=34 | veh=104 v=30.2km/h ratio=0.83 q=10 | trips=4077 mean=7.4min w/m/c/t=2359/1947/209/545 canc=0
+simulated 60 min in 10.6 s wall (1.48 ms/step, 338x real time)
+[exit code 0]

@@ -5,12 +5,19 @@ Checks implemented (library-level, usable on simulation output dicts):
 - INV-11: metro passenger conservation A = Q + B + E (from metro.py state)
 - INV-01 (macro/micro boundary): PCU bookkeeping residual <= tolerance
 - INV-04/13: event ordering by (sim_time, priority, seq) — verify sorted
+
+Fail-closed rule (DOC-02 §13): a NaN/inf operand is a violation, never a pass.  Comparisons such as
+``s < lo or s > hi`` are both False for NaN, so every bound check below tests ``math.isfinite`` explicitly
+(B48-B53 in PROGRESS.md).  The complete INV-01 ... INV-20 gate with normalised residuals lives in
+``invariant_gate.py``; this module is the lightweight library used by ``analysis.py``.
 """
 
 from __future__ import annotations
 
 import math
 from typing import Any
+
+import numpy as np
 
 
 def check_finite_nonneg(state: dict[str, Any], tol: float = 0.0) -> dict[str, Any]:
@@ -25,6 +32,16 @@ def check_finite_nonneg(state: dict[str, Any], tol: float = 0.0) -> dict[str, An
             for i, v in enumerate(obj):
                 walk(v, f"{path}[{i}]")
         elif isinstance(obj, bool) or obj is None or isinstance(obj, str):
+            return
+        elif isinstance(obj, np.ndarray):
+            # numpy leaves used to be skipped silently, so a NaN field array passed INV-09 (B49)
+            if obj.dtype.kind in "fiu":
+                flat = obj.ravel()
+                for idx in np.flatnonzero(~np.isfinite(flat.astype(float)))[:50]:
+                    bad.append((f"{path}[{int(idx)}]", float(flat[idx])))
+                if tol > 0:
+                    for idx in np.flatnonzero(np.isfinite(flat.astype(float)) & (flat.astype(float) < -tol))[:50]:
+                        bad.append((f"{path}[{int(idx)}]", float(flat[idx])))
             return
         elif isinstance(obj, (int, float)):
             if not math.isfinite(obj):
@@ -73,6 +90,27 @@ def check_pcu_boundary(
     return {"ok": True, "total_pcu": total}
 
 
+def check_pcu_boundary_balance(
+    total_before: float,
+    total_after: float,
+    inflow: float,
+    outflow: float,
+    tol: float = 1e-9,
+) -> dict[str, Any]:
+    """INV-01 as an actual balance: |total_after - total_before - (inflow - outflow)| <= tol * max(1, total_before).
+
+    ``check_pcu_boundary`` above only tests that a sum is finite (it passes any finite numbers, B50); this
+    function is the real conservation test.  Non-finite operands fail.  Same convention as
+    ``invariant_gate.inv01_conservation``.
+    """
+    vals = (total_before, total_after, inflow, outflow)
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in vals):
+        return {"ok": False, "error": "non-finite or non-numeric operand"}
+    residual = abs(total_after - total_before - (inflow - outflow))
+    scale = max(1.0, abs(total_before))
+    return {"ok": residual <= tol * scale, "residual": residual, "tolerance": tol * scale}
+
+
 def check_event_order(events: list[tuple], tol: float = 0.0) -> dict[str, Any]:
     """INV-04/13: events sorted by (sim_time, priority, seq)."""
     bad = []
@@ -96,7 +134,7 @@ def check_speed_bounds(
     bad = [
         (i, s, f)
         for i, (s, f) in enumerate(zip(speeds, free_speeds))
-        if s < -tol or s > f + tol
+        if not (math.isfinite(s) and math.isfinite(f)) or s < -tol or s > f + tol
     ]
     return {"ok": not bad, "violations": bad[:50], "count": len(bad)}
 
@@ -112,7 +150,7 @@ def check_density_bounds(
     bad = [
         (i, d, j)
         for i, (d, j) in enumerate(zip(densities, jam_densities))
-        if d < -tol or d > j + tol
+        if not (math.isfinite(d) and math.isfinite(j)) or d < -tol or d > j + tol
     ]
     return {"ok": not bad, "violations": bad[:50], "count": len(bad)}
 
@@ -123,6 +161,9 @@ def check_cfl(
     tol: float = 1e-9,
 ) -> dict[str, Any]:
     """INV-CFL: Courant numbers must satisfy max(lam, omega) <= 1."""
+    if not (math.isfinite(lam) and math.isfinite(omega)):
+        # max(0.5, nan) == 0.5 in Python, so a NaN omega used to pass (B51)
+        return {"ok": False, "lambda": lam, "omega": omega, "max": math.nan, "error": "non-finite Courant number"}
     ok = max(lam, omega) <= 1.0 + tol
     return {"ok": ok, "lambda": lam, "omega": omega, "max": max(lam, omega)}
 
@@ -167,7 +208,7 @@ def check_run_extras(run: dict[str, Any]) -> dict[str, Any]:
     for p in series:
         for key in ("vehicles_in_network", "origin_queue_pcu"):
             v = p.get(key)
-            if isinstance(v, (int, float)) and v < -1e-9:
+            if isinstance(v, (int, float)) and (not math.isfinite(v) or v < -1e-9):
                 bad_neg.append((p.get("minute"), key, v))
     checks["traffic_nonnegative"] = {"ok": not bad_neg, "violations": bad_neg[:5]}
 
@@ -178,7 +219,7 @@ def check_run_extras(run: dict[str, Any]) -> dict[str, Any]:
         for p in fseries
         if isinstance(p, dict)
         for k in ("max_depth_m", "storage_volume_m3", "runoff_volume_m3")
-        if isinstance(p.get(k), (int, float)) and p[k] < -1e-9
+        if isinstance(p.get(k), (int, float)) and (not math.isfinite(p[k]) or p[k] < -1e-9)
     ]
     checks["flood_nonnegative"] = {"ok": not fneg, "violations": fneg[:5]}
 
@@ -296,7 +337,7 @@ def check_link_factors(links: list[dict[str, Any]]) -> dict[str, Any]:
             "congestion_ratio",
         ):
             v = l.get(key)
-            if isinstance(v, (int, float)) and (v < -1e-9 or v > 1.0 + 1e-6):
+            if isinstance(v, (int, float)) and (not math.isfinite(v) or v < -1e-9 or v > 1.0 + 1e-6):
                 bad.append((lid, key, v))
     return {
         "ok": not bad,
