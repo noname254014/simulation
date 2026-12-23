@@ -28,7 +28,7 @@ Sao chép `.env.example` → `.env`. `scripts/dev.mjs` tự `loadEnvFile`.
 | `HCOS_SIMULATOR_ONLY` | không | `true` trong dev | `true` = chỉ endpoint nội bộ `/internal/v1/*` |
 | `WEB_DIST` | khi production | `frontend/web/dist` | thư mục SPA tĩnh cho Express |
 | `NODE_ENV` | không | — | `production` bật serve SPA + secure cookie |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | khi seed | — | chỉ dùng một lần cho `npm run db:seed-admin` |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | khi cần admin | — | đặt đủ email và mật khẩu (10–128 ký tự) thì admin được tạo lúc API khởi động hoặc bằng `npm run db:seed-admin`; đổi mật khẩu sẽ huỷ các phiên cũ. Không có tài khoản mặc định. Bản triển khai đã chạy mã cũ có thể còn tài khoản `admin@hanoi-city.local` với mật khẩu công khai: xoá, hoặc đặt `ADMIN_EMAIL` bằng địa chỉ đó kèm mật khẩu mới |
 
 ## 3. Khởi động
 
