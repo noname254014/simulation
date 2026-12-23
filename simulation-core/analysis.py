@@ -215,11 +215,11 @@ def _analysis_flood2d(scenario: dict[str, Any], params: dict[str, Any]) -> dict[
     duration_s = float(scenario["duration_minutes"]) * 60.0
     rain_mm_h = float(scenario["rainfall_intensity_mm_per_hour"])
     rain_m_s = rain_mm_h / 3.6e6
-    if rain_m_s > 0 and dt > cell_m * cell_m / (4.0 * max(diffusion, 1e-9)):
+    if diffusion > 0 and dt > cell_m * cell_m / (4.0 * diffusion):
         # keep stability even if user picks large dt
         dt = cell_m * cell_m / (4.0 * diffusion) * 0.9
     initial = [[0.0] * cols for _ in range(rows)]
-    result = flood2d.simulate_diffusion(
+    result = flood2d.simulate_diffusion_budgeted(
         initial,
         cell_size_m=cell_m,
         diffusion_m2_per_s=diffusion,
@@ -245,10 +245,11 @@ def _analysis_flood2d(scenario: dict[str, Any], params: dict[str, Any]) -> dict[
         "max_depth_m": max_depth,
         "flooded_cells_gt_1cm_final": flooded_cells,
         "final_volume_m3": result.get("final_volume_m3"),
+        "budget": result["budget"],
         "final_snapshot": last,
         "note": (
             "Linear 2-D diffusion (reduced model); no momentum, no terrain. "
-            "Grid/rainfall synthetic (U)."
+            "Losses are limited to the water present (see budget). Grid/rainfall synthetic (U)."
         ),
     }
 
@@ -289,9 +290,11 @@ def _analysis_resilience(run: dict[str, Any], params: dict[str, Any]) -> dict[st
 def _analysis_monte_carlo(
     scenario: dict[str, Any], params: dict[str, Any]
 ) -> dict[str, Any]:
+    import uq
+
     mp = params.get("monte_carlo", {}) if isinstance(params.get("monte_carlo"), dict) else {}
     n = int(mp.get("n_runs", MC_RUNS_DEFAULT))
-    n = max(1, min(MAX_MC_RUNS, n))
+    n = max(2, min(MAX_MC_RUNS, n))  # an interval needs at least two runs
     delay_samples = []
     speed_samples = []
     balance_samples = []
@@ -303,13 +306,21 @@ def _analysis_monte_carlo(
         delay_samples.append(float(m["delay_pcu_hours"]))
         speed_samples.append(float(m["average_speed_kmh"]))
         balance_samples.append(float(m["mass_balance_error_pcu"]))
+
+    def summary(samples: list[float]) -> dict[str, float]:
+        # spread and percentiles as before; the 95 % interval is Student-t, not normal (B39)
+        out = montecarlo.monte_carlo_summary(samples)
+        ci = uq.mean_ci(samples, conf=0.95)
+        out.update({key: ci[key] for key in ("se", "t", "half_width", "ci_low", "ci_high")})
+        return out
+
     return {
         "n_runs": n,
         "seed_base": int(scenario["seed"]),
-        "delay_pcu_hours": montecarlo.monte_carlo_summary(delay_samples),
-        "average_speed_kmh": montecarlo.monte_carlo_summary(speed_samples),
-        "mass_balance_error_pcu": montecarlo.monte_carlo_summary(balance_samples),
-        "note": "Seed-perturbed ensemble over the full scenario pipeline (U).",
+        "delay_pcu_hours": summary(delay_samples),
+        "average_speed_kmh": summary(speed_samples),
+        "mass_balance_error_pcu": summary(balance_samples),
+        "note": "Seed-perturbed ensemble over the full scenario pipeline; Student-t 95 % interval (U).",
     }
 
 
@@ -553,7 +564,7 @@ def _analysis_coupled_demand(
 
 def _analysis_multirate(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
     mp = params.get("multirate", {}) if isinstance(params.get("multirate"), dict) else {}
-    out = multirate.queue_to_ctm_example(
+    out = multirate.queue_to_ctm_conserving(
         demand_per_step=float(mp.get("demand_per_step", 5.0)),
         capacity_per_step=float(mp.get("capacity_per_step", 8.0)),
         queue0=float(mp.get("queue0", 20.0)),
@@ -766,7 +777,7 @@ def _analysis_shallowwater2d(scenario: dict[str, Any], run: dict[str, Any], para
     import shallowwater2d
 
     sp = params.get("shallowwater2d", {}) if isinstance(params.get("shallowwater2d"), dict) else {}
-    return shallowwater2d.simulate_dam_break_2d(
+    return shallowwater2d.simulate_dam_break_2d_closed(
         nx=int(sp.get("nx", 16)),
         ny=int(sp.get("ny", 16)),
         dx=float(sp.get("dx", 25.0)),
@@ -1116,7 +1127,7 @@ def _analysis_pump_lp(scenario: dict[str, Any], run: dict[str, Any], params: dic
 def _analysis_si(scenario: dict[str, Any], run: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
     sp = params.get("si", {}) if isinstance(params.get("si"), dict) else {}
     if sp.get("mode", "executable") == "lie":
-        return si.structural_identifiability_check(
+        return si.structural_identifiability_report(
             output_exprs=sp.get("outputs", ["x1"]),
             state_names=sp.get("states", ["x1"]),
             rhs_exprs=sp.get("rhs", ["-k*x1"]),
@@ -1274,6 +1285,7 @@ def run_analysis(payload: Any) -> dict[str, Any]:
             errors[module] = str(exc)
 
     return {
+        "analysis_version": 2,  # 2: flood2d, shallowwater2d, monte_carlo, multirate, si use the audited functions
         "run_id": run["baseline"]["run_id"],
         "scenario": scenario,
         "modules_run": req["modules"],
