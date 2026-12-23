@@ -9,8 +9,8 @@ import { onRunEvent, type RunEvent } from "./lib/events.js";
 
 /**
  * WebSocket hub on /ws. Clients authenticate with the same HttpOnly
- * session cookie used by REST; events are simulation run lifecycle
- * notifications broadcast to every authenticated connection.
+ * session cookie used by REST. A simulation run lifecycle event is sent to
+ * the user who triggered it and to administrators (role as of connection).
  */
 
 function sessionTokenFromUpgrade(request: IncomingMessage): string | undefined {
@@ -25,12 +25,13 @@ function sessionTokenFromUpgrade(request: IncomingMessage): string | undefined {
 
 export function attachWebSocket(server: Server): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true });
-  const clients = new Set<WebSocket>();
+  const clients = new Map<WebSocket, { userId: string; isAdmin: boolean }>();
 
   onRunEvent((event: RunEvent) => {
     const message = JSON.stringify(event);
-    for (const client of clients) {
-      if (client.readyState === WebSocket.OPEN) client.send(message);
+    for (const [client, viewer] of clients) {
+      const allowed = viewer.isAdmin || viewer.userId === event.ownerId;
+      if (allowed && client.readyState === WebSocket.OPEN) client.send(message);
     }
   });
 
@@ -47,7 +48,7 @@ export function attachWebSocket(server: Server): WebSocketServer {
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => {
-        clients.add(ws);
+        clients.set(ws, { userId: user.id, isAdmin: user.role === "admin" });
         ws.on("close", () => clients.delete(ws));
         ws.on("error", () => clients.delete(ws));
         ws.send(

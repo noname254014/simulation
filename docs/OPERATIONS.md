@@ -61,7 +61,7 @@ cd simulation-core; python server.py
 
 - Endpoint: `ws://127.0.0.1:4000/ws` (cùng origin API; Vite dev proxy `/ws` với `ws:true` nên SPA dùng same-origin `/ws`).
 - Auth: cookie `hcos_session` HttpOnly (giống REST).
-- Event: `simulation.run.started|completed|failed` broadcast tới mọi client đã đăng nhập.
+- Event: `simulation.run.started|completed|failed` chỉ gửi cho người khởi chạy và admin (vai trò tính lúc kết nối).
 - `REDIS_URL` đặt → API pub/sub channel `hcos:run-events` (mỗi instance có `instance-id` chống echo). Không đặt → chỉ trong một process.
 
 SPA **đã consume** `/ws`: `frontend/web/src/lib/runEvents.ts` là client same-origin (cookie tự gửi), tự reconnect backoff khi mất kết nối. `AppShell` đăng ký khi user đăng nhập; mỗi event `simulation.run.*` gọi `api.util.invalidateTags(["Run"])` để RTK Query refetch danh sách/chi tiết run — không cần reload thủ công.

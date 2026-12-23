@@ -38,7 +38,7 @@ API local có prefix `/api/v1`; JSON lỗi dùng `application/problem+json` vớ
 
 ## WebSocket `/ws`
 
-Endpoint realtime ngoài prefix REST, dùng chung HTTP server của API. Client kết nối `ws://<host>:4000/ws` kèm cookie `hcos_session` (trình duyệt tự gửi cookie same-origin). Sau khi xác thực server gửi `{"type":"connection.ready"}` rồi broadcast các sự kiện vòng đời lượt chạy tới mọi client đã đăng nhập:
+Endpoint realtime ngoài prefix REST, dùng chung HTTP server của API. Client kết nối `ws://<host>:4000/ws` kèm cookie `hcos_session` (trình duyệt tự gửi cookie same-origin). Sau khi xác thực server gửi `{"type":"connection.ready"}` rồi gửi sự kiện vòng đời lượt chạy cho đúng người khởi chạy và cho admin:
 
 | type | Ý nghĩa |
 |---|---|
