@@ -187,7 +187,7 @@ $env:ADMIN_PASSWORD="<strong-password>"
 npm run db:seed-admin
 ```
 
-Đăng ký public luôn được gán role `analyst`; client không thể tự gửi role admin.
+Đăng ký public luôn được gán role `viewer` (chỉ xem); admin cấp `analyst`. Client không thể tự gửi role.
 
 ### 4.5. Các lệnh kiểm tra
 
@@ -535,7 +535,7 @@ flowchart LR
 | Method | Endpoint | Công việc |
 |---|---|---|
 | GET | `/api/v1/health` | Health MongoDB + simulator + optional Redis |
-| POST | `/api/v1/auth/register` | Tạo analyst + session |
+| POST | `/api/v1/auth/register` | Tạo viewer + session |
 | POST | `/api/v1/auth/login` | Đăng nhập |
 | GET | `/api/v1/auth/me` | Lấy user hiện tại |
 | POST | `/api/v1/auth/logout` | Revoke session và clear cookie |

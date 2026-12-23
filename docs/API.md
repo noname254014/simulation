@@ -4,7 +4,8 @@ API local có prefix `/api/v1`; JSON lỗi dùng `application/problem+json` vớ
 
 ## Xác thực và vai trò
 
-- Đăng ký tạo vai trò `analyst`; `role` gửi từ client bị từ chối.
+- Đăng ký tạo vai trò `viewer`; `role` gửi từ client bị từ chối. Admin cấp `analyst` qua `PATCH /admin/users/:id/role`.
+- Hạn mức chạy mô phỏng/replay và `/analysis` (10/phút mỗi loại) tính theo người dùng; đăng ký/đăng nhập tính theo IP.
 - Đăng nhập tạo cookie `hcos_session` HttpOnly, SameSite=Strict; MongoDB chỉ lưu SHA-256 của token và tự hết hạn phiên bằng TTL index.
 - `viewer`: đọc dữ liệu được phép; `analyst`: tạo/sửa/xóa kịch bản và chạy/replay mô phỏng; `admin`: quyền analyst cùng quản lý người dùng/toàn bộ dữ liệu.
 - Không có tài khoản mặc định. Admin được tạo khi API khởi động, hoặc qua `npm run db:seed-admin`, và chỉ khi có đủ biến môi trường `ADMIN_EMAIL`, `ADMIN_PASSWORD`.

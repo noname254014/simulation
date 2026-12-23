@@ -43,7 +43,7 @@ npm run dev                    # khởi động cả 3 tiến trình
 - Chạy API Express (`tsx watch`) tại `API_PORT`
 - Chạy Vite dev server tại `VITE_PORT`
 
-Mở **http://127.0.0.1:5173**, đăng ký tài khoản analyst đầu tiên qua UI.
+Mở **http://127.0.0.1:5173** và đăng ký qua UI. Tài khoản mới chỉ có quyền xem (`viewer`); để chạy mô phỏng, tạo admin (mục dưới) rồi cấp vai trò `analyst` cho tài khoản đó.
 
 ### Seed tài khoản admin (một lần)
 

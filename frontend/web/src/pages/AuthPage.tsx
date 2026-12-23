@@ -88,7 +88,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           <h2>{registering ? "Tạo tài khoản" : "Đăng nhập"}</h2>
           <p className="auth-intro">
             {registering
-              ? "Tài khoản mới được cấp vai trò analyst để tạo và chạy kịch bản."
+              ? "Tài khoản mới chỉ có quyền xem. Quản trị viên cấp vai trò analyst để tạo và chạy kịch bản."
               : "Đăng nhập để tiếp tục với các kịch bản mô phỏng của bạn."}
           </p>
           {error && <div className="notice notice-error" role="alert">{error}</div>}

@@ -44,7 +44,7 @@ curl http://127.0.0.1:4000/api/v1/health
 # mong đợi: {"status":"ok","database":"connected","simulator":"ok","redis":"disabled"|"ok"}
 ```
 
-Đăng ký user đầu tiên qua UI hoặc `POST /api/v1/auth/register` (role `analyst`). Admin: `npm run db:seed-admin` với `ADMIN_*` env.
+Đăng ký user đầu tiên qua UI hoặc `POST /api/v1/auth/register` (role `viewer`, chỉ xem). Để chạy mô phỏng, admin cấp vai trò `analyst` ở trang quản trị. Admin: `npm run db:seed-admin` với `ADMIN_*` env.
 
 Chạy simulator độc lập (legacy prototype web cũ, port 8000):
 

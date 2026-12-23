@@ -160,6 +160,11 @@ export function AppShell() {
         <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
         <main className="page-content">
           {logoutError && <Notice tone="error">{logoutError}</Notice>}
+          {user.role === "viewer" && (
+            <Notice tone="warning">
+              Tài khoản của bạn đang ở chế độ chỉ xem. Nhờ quản trị viên cấp vai trò analyst để tạo và chạy kịch bản.
+            </Notice>
+          )}
           <Outlet />
         </main>
         <footer className="page-footer">

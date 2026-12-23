@@ -104,7 +104,7 @@ export async function register(
     name: credentials.name,
     email: credentials.email,
     passwordHash,
-    role: "analyst",
+    role: "viewer",
   });
   return { user: toPublicUser(user), token: await createSession(user.id) };
 }
