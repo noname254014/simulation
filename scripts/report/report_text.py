@@ -146,9 +146,9 @@ def s4_math(doc: Doc, ctx: dict) -> None:
     doc.h(3, "4.6 Lũ: lược đồ quán tính cục bộ LISFLOOD-FP (`environment/flood.ts`)")
     doc.p("Bates, Horritt & Fewtrell (2010), mở rộng độ xốp tích phân cho nhà cửa (Sanders, Schubert & Gallegos 2008). Lưu lượng đơn vị chiều rộng qua mặt giữa hai ô $i,j$ với mực nước tự do $\\eta=z+h$:")
     doc.math(r"h_f=\max(\eta_i,\eta_j)-\max(z_i,z_j),\qquad q^{\,n+1}=\frac{q^{\,n}-g\,h_f\,\Delta t\,\dfrac{\eta_j-\eta_i}{\Delta x}}{1+g\,\Delta t\,n_M^{2}\,|q^{\,n}|\,/\,h_f^{7/3}}")
-    doc.math(r"h_i^{\,n+1}=h_i^{\,n}+\Delta t\left[\frac{\sum_{\text{mặt}}\pm\,q\,\phi_F\,\Delta x}{\Delta x^{2}\,\phi_i}+S_i\right],\qquad \Delta t\le 0{,}7\,\frac{\Delta x}{\sqrt{g\,h_{\max}}}\ (\text{CFL})")
+    doc.math(r"h_i^{\,n+1}=h_i^{\,n}+\Delta t\left[\frac{\sum_{\text{mặt}}\pm\,q\,\phi_F\,\Delta x}{\Delta x^{2}\,\phi_i}+S_i\right],\qquad \Delta t\le\min\!\left(0{,}5\,\text{s},\ \frac{0{,}7\,\Delta x}{\sqrt{2\,g\,h_{\max}}}\right)\ (\text{CFL 2 chiều, các bước con bằng nhau})")
     doc.p("Nguồn $S_i$: mưa (nước mái nhà đổ vào diện tích hở), thấm trên đất chưa lát (giảm khi đất bão hòa), cống thoát nước trên ô lát (công suất giảm theo `clog` do rác bít cống), dòng tràn sông qua dải bờ. "
-          "Lưới 20 m (139×91 ô), biên ngoài đóng, sai số bảo toàn khối lượng `massError()` được kiểm trong `env_test.ts`.")
+          "Lưới 20 m (139×91 ô), biên ngoài đóng, sai số bảo toàn khối lượng `massError()` được kiểm trong `env_test.ts`; độ ổn định, bảo toàn và hội tụ của lược đồ được kiểm trong `flood_numerics_test.ts`.")
     doc.h(3, "4.7 Công trình: đường mong manh lognormal, hư hại đơn điệu (`physics/structures.ts`)")
     doc.p("Mỗi nhà có hệ số bền $f_b\\sim\\mathrm{LogN}(0,0{,}25)$ cố định theo seed (cùng seed ⇒ cùng những ngôi nhà yếu). Với gió ở độ cao mái $V_h=V_{10}(h/10)^{0{,}16}$:")
     doc.math(r"P_w=\Phi\!\left(\frac{\ln\!\big(V_h/(m_w f_b)\big)}{\beta}\right),\quad P_r=\Phi\!\left(\frac{\ln\!\big(V_h/(m_r f_b)\big)}{\beta}\right),\quad P_c=\Phi\!\left(\frac{\ln\!\big(V_h/(m_c f_b)\big)}{\beta}\right),\quad P_f=\Phi\!\left(\frac{\ln\!\big(d/(0{,}7 f_b)\big)}{0{,}6}\right)")
