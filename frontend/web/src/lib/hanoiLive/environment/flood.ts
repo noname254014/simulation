@@ -10,13 +10,23 @@
  *     h_i += dt * ( sum_faces +/- q phiF dx ) / (dx^2 phi_i) + sources
  * Sources: rain (roof run-off joins the open area), infiltration on unpaved soil (falls as the soil saturates), storm drains on paved cells
  * (capacity reduced by `clog`, which the debris physics raises when litter lodges on a drain), a river-overflow inflow Q over the bank band.
- * Time step: dt <= 0.7 dx / sqrt(g h_max) (CFL).  Closed outer boundary.  Mass balance is tracked (`massError()`); tested in tools/env_test.ts.
+ * Time step: the 2-D limit of the inertial scheme, dt <= CFL / (sqrt(g h_max) sqrt(1/dx^2 + 1/dy^2)) with CFL = 0.7 (the same form as the
+ * Python reference solver `simulation-core/urban_flood2d.py`), h_max over every cell including lake and river, and never longer than
+ * MAX_SUBSTEP_S.  `step(dt)` covers `dt` with EQUAL sub-steps.  Neither rule is cosmetic: the forward-backward update is stable for a constant
+ * step, but strongly uneven steps (e.g. a long one followed by a short remainder) can amplify waves without bound.  Keeping sub-steps equal
+ * within a call and short (0.5 s, the live city's step) keeps them nearly uniform however the caller slices time (tested for several patterns).
+ * Depths and face discharges are stored in double precision so that the volume balance closes to round-off.  Closed outer boundary.
+ * Verified by tools/flood_numerics_test.ts (lake at rest, analytic seiche, conservation, reference solver); scenarios in tools/env_test.ts.
  * All coefficients are label U (not calibrated); the DEM is synthetic.
  */
 import type { Terrain } from "./terrain";
 
 const G = 9.81;
 const HMIN = 0.002;
+const CFL = 0.7;
+const MAX_SUBSTEP_S = 0.5;
+/** Safety cap of sub-steps in one `step()` call (far above any realistic `dt`): the solver throws instead of silently skipping time. */
+const MAX_SUBSTEPS = 1_000_000;
 
 export interface FloodStats {
   volumeM3: number; // water standing outside the permanent lake / river cells
@@ -32,9 +42,9 @@ export interface FloodStats {
 }
 
 export class Flood {
-  readonly h: Float32Array;
-  readonly qx: Float32Array;
-  readonly qy: Float32Array;
+  readonly h: Float64Array;
+  readonly qx: Float64Array;
+  readonly qy: Float64Array;
   readonly peak: Float32Array; // maximum depth reached in each cell
   readonly clog: Float32Array; // storm-drain clogging 0..1 (written by debris)
   readonly wet: Float32Array; // soil saturation 0..1
@@ -46,7 +56,7 @@ export class Flood {
   readonly sources: { cell: number; q: number }[] = []; // extra point inflows (m3/s)
   private readonly t: Terrain;
   private readonly nMan: Float32Array;
-  private readonly outV: Float32Array;
+  private readonly outV: Float64Array;
   private simTime = 0;
   private lakeVol0 = 0;
   private lakeRainV = 0;
@@ -55,14 +65,14 @@ export class Flood {
   constructor(terrain: Terrain) {
     this.t = terrain;
     const n = terrain.grid.n;
-    this.h = new Float32Array(n);
-    this.qx = new Float32Array(n);
-    this.qy = new Float32Array(n);
+    this.h = new Float64Array(n);
+    this.qx = new Float64Array(n);
+    this.qy = new Float64Array(n);
     this.peak = new Float32Array(n);
     this.clog = new Float32Array(n);
     this.wet = new Float32Array(n).fill(0.25);
     this.nMan = new Float32Array(n);
-    this.outV = new Float32Array(n);
+    this.outV = new Float64Array(n);
     const area0 = terrain.grid.dx * terrain.grid.dx;
     for (let k = 0; k < n; k++) {
       this.nMan[k] = terrain.water[k] ? 0.03 : terrain.paved[k] ? 0.025 : 0.06;
@@ -83,16 +93,23 @@ export class Flood {
     return v;
   }
 
-  /** Advance by `dt` seconds (internally sub-stepped to respect the CFL condition). */
+  /** Largest stable sub-step (s) for the current depths. */
+  maxStableDt(): number {
+    let hmax = 0.05;
+    for (let k = 0; k < this.h.length; k++) if (this.h[k]! > hmax) hmax = this.h[k]!;
+    const dx = this.t.grid.dx; // square cells: dy = dx
+    return (CFL * dx) / (Math.sqrt(G * hmax) * Math.SQRT2);
+  }
+
+  /** Advance by exactly `dt` seconds, in sub-steps within the stability limit (re-evaluated before every sub-step). */
   step(dt: number, rainMmH: number): void {
+    if (!(dt >= 0 && dt < Infinity)) throw new RangeError(`Flood.step: dt must be finite and >= 0, got ${dt}`);
+    if (!(rainMmH >= 0 && rainMmH < Infinity)) throw new RangeError(`Flood.step: rain must be finite and >= 0, got ${rainMmH}`);
     let remaining = dt;
-    let guard = 0;
-    while (remaining > 1e-9 && guard++ < 50) {
-      let hmax = 0.05;
-      const { water } = this.t;
-      for (let k = 0; k < this.h.length; k++) if (!water[k] || water[k] === 2) hmax = Math.max(hmax, this.h[k]!);
-      const dtc = (0.7 * this.t.grid.dx) / Math.sqrt(G * hmax);
-      const d = Math.min(remaining, dtc);
+    for (let done = 0; remaining > 1e-9; done++) {
+      if (done >= MAX_SUBSTEPS) throw new Error(`Flood.step: ${MAX_SUBSTEPS} sub-steps were not enough for dt = ${dt} s`);
+      // split what is left into equal parts no longer than the limit (see the note on stability at the top of this file)
+      const d = remaining / Math.max(1, Math.ceil(remaining / Math.min(MAX_SUBSTEP_S, this.maxStableDt()) - 1e-9));
       this.substep(d, rainMmH);
       remaining -= d;
     }
@@ -190,7 +207,9 @@ export class Flood {
         if (i > 0) dv += qx[a - 1]! * Math.min(phi[a]!, phi[a - 1]!);
         if (j < ny - 1) dv -= qy[a]! * Math.min(phi[a]!, phi[a + nx]!);
         if (j > 0) dv += qy[a - nx]! * Math.min(phi[a]!, phi[a - nx]!);
-        h[a] = Math.max(0, h[a]! + (dt * dv) / (dx * phi[a]!)); // river cells too: the Dirichlet reset below books the exchange
+        const next = h[a]! + (dt * dv) / (dx * phi[a]!);
+        // a river cell may be drawn below zero inside one sub-step: the Dirichlet reset below books the whole exchange, so no water appears
+        h[a] = water[a] === 2 ? next : Math.max(0, next);
       }
     }
     // --- sources / sinks -------------------------------------------------------------------------------------------------------------
@@ -229,7 +248,10 @@ export class Flood {
       for (const c of this.t.bankCells) h[c] = h[c]! + per / (area * phi[c]!);
       this.stats.inflowVolM3 += this.overflowQ * dt;
     }
-    for (const s of this.sources) h[s.cell] = h[s.cell]! + (s.q * dt) / (area * phi[s.cell]!);
+    for (const s of this.sources) {
+      h[s.cell] = h[s.cell]! + (s.q * dt) / (area * phi[s.cell]!);
+      this.stats.inflowVolM3 += s.q * dt;
+    }
     // permanent river stage
     for (let a = 0; a < h.length; a++) {
       if (water[a] !== 2) continue;

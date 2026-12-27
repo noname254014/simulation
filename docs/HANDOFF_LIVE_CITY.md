@@ -81,6 +81,7 @@ cd frontend/web
 ../../node_modules/.bin/vite --host 127.0.0.1 --port 5199   # dev: http://127.0.0.1:5199/live.html  (?debug => window.__liveApp)
 
 # kiểm thử headless (mỗi lệnh in "N tests passed")
+../../node_modules/.bin/tsx tools/flood_numerics_test.ts  # số học của bộ giải ngập: nước tĩnh, bảo toàn, nghiệm giải tích, so với Python (~10 s)
 ../../node_modules/.bin/tsx tools/env_test.ts           # bảo toàn khối lượng lũ
 ../../node_modules/.bin/tsx tools/storm_test.ts         # bão 40 phút + 3 h sau bão
 ../../node_modules/.bin/tsx tools/live_bench.ts         # thành phố yên bình, tốc độ
@@ -121,3 +122,4 @@ Lưu ý vận hành: **không sửa file lõi mô phỏng khi tuner đang chạy
 - 2026-12-22: viết `docs/ROADMAP_RESEARCH.md` (23 giới hạn L1–L23, 17 bài arXiv đã xác minh trang tóm tắt, đề xuất R1–R12, lộ trình P0–P4); dựng lại báo cáo; đẩy GitHub; đóng gói zip.
 - 2026-12-22 (sau): bản sao tài liệu giai đoạn này đặt trong thư mục riêng `hanoi-live-city/` ở gốc kho (README chỉ mục + `sync.sh` đồng bộ từ `docs/`). Nguồn chuẩn vẫn là `docs/`; không sửa tay bản sao.
 - **Việc kế tiếp (tùy chọn):** (1) giảm chồng lấn xe máy ở nút giao (vùng hộp giao lộ / kiểm tra hông trong IDM); (2) thay thành phố tổng hợp bằng dữ liệu OSM/DEM thật theo lược đồ `CityBundle` (xem báo cáo §12.4) rồi chạy lại `nn_tune` + `nn_pipeline`; (3) thêm kịch bản huấn luyện NN (lũ sông, mất điện) và tăng số seed; (4) thử cầu nối AI với khóa API thật qua `scripts/ai-proxy.mjs`.
+- 2026-12-27: sửa ổn định số và bảo toàn của `flood.ts` (CFL 2 chiều + bước con bằng nhau ≤ 0,5 s, độ chính xác kép, hạch toán nước sông/nguồn điểm), thêm `tools/flood_numerics_test.ts`. Chi tiết và việc còn lại: `docs/PROJECT_STATUS.md`. Báo cáo `docs/report/` là bản chụp 2026-12-22 và còn mô tả bước thời gian cũ cho tới khi dựng lại.
