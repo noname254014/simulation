@@ -5,8 +5,8 @@
 
 ## 1. Nhánh và commit
 
-- Nhánh làm việc: **`fix/flood-numerics`**, tách từ `main` @ `d9a8d4e`. **Chưa gộp vào `main`** (chờ chủ kho duyệt).
-- Commit mã và test: `d3f8da0`. Commit tài liệu nằm ngay sau nó (`git log main..fix/flood-numerics`).
+- `fix/flood-numerics` (tách từ `main` @ `d9a8d4e`; commit mã và test `d3f8da0`) **đã gộp vào `main` ngày 27/12/2026** theo yêu cầu của chủ kho.
+- Việc mới: tách nhánh riêng từ `main`, chủ kho duyệt rồi mới gộp.
 - Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main` đã nằm trong lịch sử `main` (chưa xóa).
 
 ## 2. Việc đã làm: `frontend/web/src/lib/hanoiLive/environment/flood.ts`
@@ -74,7 +74,7 @@ Quy tắc mới: bước con ≤ `min(0,5 s, 0,7·Δx/√(2·g·h_max))`, các b
 ## 9. Lệnh tiếp tục
 
 ```bash
-git clone https://github.com/noname254014/simulation && cd simulation && git checkout fix/flood-numerics
+git clone https://github.com/noname254014/simulation && cd simulation
 npm ci
 cd frontend/web
 npx tsx tools/flood_numerics_test.ts
