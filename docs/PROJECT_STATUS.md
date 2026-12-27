@@ -53,7 +53,7 @@ Quy tắc mới: bước con ≤ `min(0,5 s, 0,7·Δx/√(2·g·h_max))`, các b
 ## 6. Lỗi và hạn chế còn tồn tại
 
 1. **Sai đơn vị:** `environment.ts` đặt `pumpQ = drainMmH × 0,4`, lấy mm/h rồi dùng như m³/s.
-2. **Hai bộ giải lệch nhau ở mặt trước ướt–khô:** TS giới hạn Froude 0,8 và ngưỡng mặt 2 mm, Python không giới hạn, ngưỡng 1 mm. Ca vỡ đập xuống đất khô: lệch tới ~54 mm.
+2. **Hai bộ giải lệch nhau ở mặt trước ướt–khô.** Ca vỡ đập xuống đất khô, 120 s, TS bước 0,5 s: so với Python ở bước thời gian đã khớp (`cfl=0.25`) lệch RMSE 4,9 mm, lớn nhất 16 mm; so với Python mặc định (`cfl=0.7`) lệch tới 54 mm, phần lớn do bước thời gian (riêng Python đổi bước đã lệch 11 mm). Chưa tách nguyên nhân phần còn lại; TS có giới hạn Froude 0,8 và ngưỡng mặt 2 mm, Python không giới hạn, ngưỡng 1 mm.
 3. Lược đồ tiến–lùi vẫn nhạy với bước không đều. Quy tắc bước con đã kiểm cho nhiều kiểu gọi, chưa chứng minh cho mọi kiểu.
 4. Gọi `step()` với `dt` lớn chậm hơn trước (bước con ≤ 0,5 s, nhiều hơn khoảng 3 lần giới hạn CFL). Hiện không nơi nào gọi quá 0,5 s.
 5. **Chưa có CI** (kho không có `.github/`): các test trên không tự chạy khi push/PR.
@@ -69,7 +69,7 @@ Quy tắc mới: bước con ≤ `min(0,5 s, 0,7·Δx/√(2·g·h_max))`, các b
 
 1. Sửa đơn vị công suất bơm: tham số riêng tính bằng m³/s (giữ mặc định 16 m³/s để hành vi không đổi), ghi nguồn/nhãn, thêm test thể tích bơm.
 2. CI tối thiểu trong `.github/workflows/`: `npm ci`, typecheck, build, `flood_numerics_test.ts`, các test headless, `pytest`.
-3. Chốt cách xử lý mặt trước ướt–khô giữa TS và Python (giới hạn Froude, ngưỡng), thêm ca đối chiếu có đất khô vào test.
+3. Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
 
 ## 9. Lệnh tiếp tục
 
