@@ -67,9 +67,9 @@ Quy tắc mới: bước con ≤ `min(0,5 s, 0,7·Δx/√(2·g·h_max))`, các b
 
 ## 8. Ba việc ưu tiên tiếp theo
 
-1. Sửa đơn vị công suất bơm: tham số riêng tính bằng m³/s (giữ mặc định 16 m³/s để hành vi không đổi), ghi nguồn/nhãn, thêm test thể tích bơm.
-2. CI tối thiểu trong `.github/workflows/`: `npm ci`, typecheck, build, `flood_numerics_test.ts`, các test headless, `pytest`.
-3. Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
+1. (#1) Sửa đơn vị công suất bơm: tham số riêng tính bằng m³/s (giữ mặc định 16 m³/s để hành vi không đổi), ghi nguồn/nhãn, thêm test thể tích bơm.
+2. (#2) CI tối thiểu trong `.github/workflows/`: `npm ci`, typecheck, build, `flood_numerics_test.ts`, các test headless, `pytest`.
+3. (#3) Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
 
 ## 9. Lệnh tiếp tục
 
