@@ -214,7 +214,7 @@ export function floatLoop(el: HTMLElement | null, amplitude = 24, duration = 600
     translateY: [-amplitude, amplitude],
     translateX: [amplitude * 0.5, -amplitude * 0.5],
     duration,
-    direction: "alternate",
+    alternate: true,
     loop: true,
     ease: "inOut(2)",
   });
@@ -227,7 +227,7 @@ export function pulseLoop(el: HTMLElement | null, duration = 2400) {
     opacity: [0.55, 1],
     scale: [1, 1.06],
     duration,
-    direction: "alternate",
+    alternate: true,
     loop: true,
     ease: "inOut(2)",
   });

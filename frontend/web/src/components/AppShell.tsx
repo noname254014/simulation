@@ -7,17 +7,44 @@ import { errorMessage } from "../lib/errors";
 import { subscribeRunEvents } from "../lib/runEvents";
 import { navSettle, pulseLoop, scrollProgress } from "../lib/animate";
 import { LoadingScreen, Notice, ThemeToggle } from "./Ui";
+import { ChapterIcon, DrumSun, type IconName } from "./Ornaments";
 
-const navigation = [
-  { to: "/", label: "Tổng quan", short: "01", end: true },
-  { to: "/network", label: "Mạng & lưu vực", short: "02" },
-  { to: "/scenarios", label: "Kịch bản", short: "03" },
-  { to: "/runs", label: "Lượt mô phỏng", short: "04" },
-  { to: "/analysis", label: "Phân tích", short: "05" },
-  { to: "/globe3d", label: "3D", short: "06" },
-  { to: "/hanoi3d", label: "Hà Nội 3D", short: "07" },
-  { to: "/hanoi-live", label: "Hà Nội sống", short: "08" },
+interface Chapter {
+  to: string;
+  /** chronicle name (design spec, roadmap section 14) */
+  chapter: string;
+  /** what the page does */
+  label: string;
+  icon: IconName;
+  end?: boolean;
+}
+
+const GROUPS: { title: string; items: Chapter[] }[] = [
+  {
+    title: "Sa bàn",
+    items: [
+      { to: "/", chapter: "Cổng thành", label: "Tổng quan", icon: "gate", end: true },
+      { to: "/hanoi-live", chapter: "Sa bàn sống", label: "Hà Nội sống", icon: "diorama" },
+      { to: "/hanoi3d", chapter: "Vọng lâu", label: "Hà Nội 3D · phát lại", icon: "tower" },
+      { to: "/globe3d", chapter: "Địa dư", label: "Địa cầu 3D", icon: "globe" },
+    ],
+  },
+  {
+    title: "Sổ sách",
+    items: [
+      { to: "/network", chapter: "Thủy đồ", label: "Mạng & lưu vực", icon: "waves" },
+      { to: "/scenarios", chapter: "Chiếu lệnh", label: "Kịch bản", icon: "scroll" },
+      { to: "/runs", chapter: "Sử ký", label: "Lượt mô phỏng", icon: "book" },
+      { to: "/analysis", chapter: "Quân cơ", label: "Phân tích", icon: "scales" },
+    ],
+  },
 ];
+const ADMIN: Chapter = { to: "/admin/users", chapter: "Lại bộ", label: "Quản trị người dùng", icon: "people" };
+
+function chapterOf(path: string): Chapter | undefined {
+  const all = [...GROUPS.flatMap((g) => g.items), ADMIN];
+  return all.filter((c) => (c.to === "/" ? path === "/" : path === c.to || path.startsWith(`${c.to}/`))).sort((a, b) => b.to.length - a.to.length)[0];
+}
 
 export function AppShell() {
   const { user, signOut } = useAuth();
@@ -61,6 +88,17 @@ export function AppShell() {
 
   if (!user) return <LoadingScreen label="Đang tải tài khoản…" />;
 
+  const current = chapterOf(location.pathname);
+  const link = (item: Chapter) => (
+    <NavLink key={item.to} to={item.to} end={item.end ?? false} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`} onClick={() => setMenuOpen(false)}>
+      <ChapterIcon name={item.icon} />
+      <span className="nav-copy">
+        <b>{item.chapter}</b>
+        <small>{item.label}</small>
+      </span>
+    </NavLink>
+  );
+
   async function logout() {
     setLogoutError("");
     try {
@@ -75,36 +113,20 @@ export function AppShell() {
     <div className="app-shell">
       <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`} ref={sidebarRef}>
         <div className="brand">
-          <div className="brand-mark">H</div>
+          <span className="brand-mark"><DrumSun size={40} /></span>
           <div>
-            <strong>HANOI CITY OS</strong>
-            <span>SIMULATION CONSOLE</span>
+            <strong>Hanoi City OS</strong>
+            <span>Sa bàn Thăng Long</span>
           </div>
         </div>
-        <div className="sidebar-label">KHÔNG GIAN LÀM VIỆC</div>
         <nav className="side-nav" aria-label="Điều hướng chính">
-          {navigation.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={"end" in item ? item.end : false}
-              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-              onClick={() => setMenuOpen(false)}
-            >
-              <span className="nav-index">{item.short}</span>
-              <span>{item.label}</span>
-            </NavLink>
+          {GROUPS.map((group) => (
+            <div className="nav-group" key={group.title} role="group" aria-label={group.title}>
+              <div className="sidebar-label" aria-hidden="true">{group.title}</div>
+              {group.items.map(link)}
+            </div>
           ))}
-          {user.role === "admin" && (
-            <NavLink
-              to="/admin/users"
-              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-              onClick={() => setMenuOpen(false)}
-            >
-              <span className="nav-index">07</span>
-              <span>Quản trị người dùng</span>
-            </NavLink>
-          )}
+          {user.role === "admin" && <div className="nav-group">{link(ADMIN)}</div>}
         </nav>
         <div className="sidebar-bottom">
           <div className={`service-state ${health.isSuccess ? "online" : "offline"}`}>
@@ -141,9 +163,9 @@ export function AppShell() {
             <span />
           </button>
           <div className="breadcrumb">
-            <span>HANOI</span>
-            <span className="breadcrumb-divider">/</span>
-            <span>OPERATIONS LAB</span>
+            <span>{current?.chapter ?? "Hanoi City OS"}</span>
+            {current && <span className="breadcrumb-divider">/</span>}
+            {current && <span>{current.label}</span>}
           </div>
           <ThemeToggle />
           <div className="profile-menu">
@@ -168,8 +190,8 @@ export function AppShell() {
           <Outlet />
         </main>
         <footer className="page-footer">
-          <span>Hanoi City OS · Local simulation environment</span>
-          <span>Model validity: synthetic / uncalibrated</span>
+          <span>Hanoi City OS · môi trường mô phỏng cục bộ</span>
+          <span>Dữ liệu tổng hợp · mô hình chưa hiệu chỉnh, chưa kiểm định</span>
         </footer>
       </div>
     </div>

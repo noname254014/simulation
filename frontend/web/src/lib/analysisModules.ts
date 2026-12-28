@@ -1,0 +1,42 @@
+import type { AnalysisModuleName } from "../api/types";
+
+/** Labels of the analysis modules offered on the analysis page. The login page counts this list, so its figure cannot drift. */
+export const MODULE_LABELS: Record<AnalysisModuleName, string> = {
+  invariants: "Bất biến (INV)",
+  demand: "Nhu cầu Furness",
+  assignment: "Gán lưu lượng UE/SO + PoA",
+  signals: "Sóng xanh",
+  flood2d: "Ngập 2-D",
+  resilience: "Phục hồi Bruneau",
+  monte_carlo: "Monte Carlo",
+  metrics: "Chỉ số kiểm chứng",
+  nsga2: "NSGA-II tối ưu",
+  mms: "MMS nghiệm số",
+  stackelberg: "Stackelberg",
+  sir: "Dịch SIR",
+  coupled_demand: "Metro→đường (coupled)",
+  multirate: "Đa nhịp multirate",
+  equilibrium: "Cân bằng game nâng cao",
+  chemistry: "Hóa học NO/NO₂/O₃",
+  assimilation: "Đồng hóa EnKF",
+  shallowwater: "Nước nông 1-D",
+  power_dispatch: "Kinh tế điện + pin",
+  max_pressure: "Tín hiệu max-pressure",
+  viability2d: "Viability 2-D",
+  shield: "Shield + OOD",
+  multirate_coupled: "Multirate↔CTM (thật)",
+  shallowwater2d: "Dam-break SWE 2-D (benchmark)",
+  urban_flood2d: "Ngập đô thị 2-D (Local Inertial / Diffusive)",
+  swe2d: "Saint-Venant 2-D đầy đủ + địa hình + vỡ đê",
+  identifiability: "Nhận dạng tham số",
+  flood_assimilation: "EnKF→lũ (state)",
+  safecontrol: "Shield verify + CMDP",
+  airquality: "Không khí Briggs/AQI",
+  pump_lp: "LP bơm trước mưa",
+  si: "Nhận dạng cấu trúc SI",
+  rgcn: "R-GCN truyền tin",
+  sectorpack: "Khung gói ngành SPF",
+  invariant_extras: "Bất biến mở rộng",
+};
+
+export const ALL_MODULES = Object.keys(MODULE_LABELS) as AnalysisModuleName[];
