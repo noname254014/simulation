@@ -5,15 +5,15 @@
 
 ## 1. Nhánh và commit
 
-- `main` @ `c856b7a` (đã gồm `fix/flood-numerics`, gộp ngày 27/12).
-- `feat/web-sa-ban`, tách từ `main` @ `c856b7a`: **chưa gộp, chờ chủ kho duyệt**.
+- `main` @ `c8f09a7` + commit tài liệu này: đã gộp `feat/web-sa-ban` ngày 29/12 (chủ kho trả lời "Tiếp" khi được hỏi có gộp không), trước đó đã gồm `fix/flood-numerics` (27/12).
+- Các commit của đợt giao diện web:
   - `ad43fb1` cảnh 3D: sa bàn, trời, bóng đổ, đèn đêm, kiểu nước
   - `0ae60a8` bản đồ ngập theo cấp độ sâu, nút điều khiển góc nhìn, phông đóng gói, bảng sơn mài
   - `c41ddad` giao diện ứng dụng "Sa bàn Thăng Long", menu theo chương, trang chủ cổng thành
   - `57af296` camera canh sa bàn vào khoảng trống giữa các bảng
   - `eced257` cảnh đêm nhìn từ xa rõ hơn
-  - commit tài liệu này
-- Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main`, `fix/flood-numerics` đã nằm trong lịch sử `main` (chưa xóa).
+- Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main`, `fix/flood-numerics`, `feat/web-sa-ban` đã nằm trong lịch sử `main` (chưa xóa).
+- Muốn bỏ đợt giao diện web: `git revert -m 1 c8f09a7`.
 
 ## 2. Việc đã làm (28–29/12): giao diện web và bản đồ 3D
 
@@ -74,7 +74,7 @@
 
 ## 8. Việc dang dở
 
-- Chủ kho duyệt `feat/web-sa-ban` rồi mới gộp vào `main`.
+- Không có việc dang dở trong đợt giao diện web. Việc tiếp theo ở mục 9.
 
 ## 9. Ba việc ưu tiên tiếp theo
 
@@ -101,7 +101,7 @@ Quy tắc: bước con ≤ `min(0,5 s, 0,7·Δx/√(2·g·h_max))`, các bước
 
 ```bash
 git clone https://github.com/noname254014/simulation && cd simulation
-git checkout feat/web-sa-ban    # hoặc main sau khi gộp
+git checkout main
 npm ci
 cd frontend/web
 npm run typecheck && npm run build
