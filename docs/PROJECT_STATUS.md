@@ -1,85 +1,112 @@
 # PROJECT_STATUS — trạng thái dự án (HUSIP / Hanoi City OS)
 
 > Đọc file này đầu mỗi phiên. Cập nhật trước khi kết thúc phiên. Chỉ ghi "đã làm" khi đã chạy kiểm tra và xem kết quả.
-> Cập nhật: **2026-12-27** (phiên: độ tin cậy số học của bộ giải ngập chạy trên trình duyệt).
+> Cập nhật: **2026-12-28** (phiên: làm lại giao diện web và bản đồ 3D).
 
 ## 1. Nhánh và commit
 
-- `fix/flood-numerics` (tách từ `main` @ `d9a8d4e`; commit mã và test `d3f8da0`) **đã gộp vào `main` ngày 27/12/2026** theo yêu cầu của chủ kho.
-- Việc mới: tách nhánh riêng từ `main`, chủ kho duyệt rồi mới gộp.
-- Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main` đã nằm trong lịch sử `main` (chưa xóa).
+- `main` @ `c856b7a` (đã gồm `fix/flood-numerics`, gộp ngày 27/12).
+- `feat/web-sa-ban`, tách từ `main` @ `c856b7a`: **chưa gộp, chờ chủ kho duyệt**.
+  - `ad43fb1` cảnh 3D: sa bàn, trời, bóng đổ, đèn đêm, kiểu nước
+  - `0ae60a8` bản đồ ngập theo cấp độ sâu, nút điều khiển góc nhìn, phông đóng gói, bảng sơn mài
+  - `c41ddad` giao diện ứng dụng "Sa bàn Thăng Long", menu theo chương, trang chủ cổng thành
+  - `57af296` camera canh sa bàn vào khoảng trống giữa các bảng
+  - commit tài liệu này
+- Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main`, `fix/flood-numerics` đã nằm trong lịch sử `main` (chưa xóa).
 
-## 2. Việc đã làm: `frontend/web/src/lib/hanoiLive/environment/flood.ts`
+## 2. Việc đã làm (28/12): giao diện web và bản đồ 3D
 
-Mỗi lỗi được tái hiện trước khi sửa (cùng bộ test chạy trên mã cũ).
+Đợt này **chỉ đổi phần hiển thị**. Không đổi mã mô phỏng: `lib/hanoiLive` ngoài thư mục `render/`, `simulation-core/` và `backend/` giữ nguyên.
 
-| Lỗi | Trên mã cũ | Sau khi sửa |
-|---|---|---|
-| Công thức CFL một chiều (0,7·Δx/c) cho lưới hai chiều; bước con `min(còn lại, giới hạn)` tạo cặp bước dài–ngắn gây khuếch đại sóng | Nước tĩnh + gợn 1 mm, gọi bước 5–100 s: mặt nước lệch tới 3,1 m | ≤ 0,08 mm (đúng bằng gợn 1 mm lan ra) |
-| Ô hồ không được tính trong `h_max` | Ô hồ lệch 4,5–11 m | ≤ 0,08 mm |
-| Tối đa 50 bước con, phần còn lại của `dt` bị bỏ âm thầm | `step(600)` chỉ mô phỏng 22 % (464/2160 m³ mưa) | Đủ 600 s; `dt`/mưa không hợp lệ thì ném lỗi |
-| Ô sông bị rút quá thể tích trong một bước con rồi bị kẹp về 0 trước khi hạch toán | Bước 100 s: hố nhận 40 091 m³, chỉ ghi 25 848 m³ (36 % sinh ra từ hư không) | Khớp đến 1e-9 |
-| Nguồn điểm không được ghi vào lưu lượng vào | `massError()` = 200 | 7e-16 |
-| Độ sâu và lưu lượng lưu Float32 | Sai số khối lượng tới 3,0e-3 (`env_test.ts`, mưa) | 1,3e-13; tốc độ không đổi (4,66 so với 4,67 ms/bước) |
+- **Bản đồ 3D sống:** mô hình sa bàn (bệ sơn mài, viền thiếp vàng, thước 500 m, mũi tên bắc, biển ghi "chưa hiệu chỉnh"); trời theo giờ và thời tiết; bóng đổ; cửa sổ và đèn đường ban đêm (tắt khi mất điện); xe có đèn; nước sông hồ.
+- **Ngập:** hai kiểu xem là "Nước thực cảnh" và "Theo độ sâu" (5 cấp, ngưỡng 5 cm, mốc 10 cm trùng với diện tích ngập ở bảng số liệu). Chú giải ghi rõ không dùng để quyết định đi lại.
+- **Điều khiển:** đồ họa đẹp/nhẹ, bay quanh, camera quỹ đạo/từ trên tự canh theo bảng đang mở.
+- **Ứng dụng:** chủ đề mực/sơn/vàng cho nền đêm và nền giấy; trang chủ, menu, đăng nhập; phông đóng gói qua `@fontsource` (không còn tải từ Google Fonts). Hình vẽ là nét gốc, đứng yên khi người dùng tắt chuyển động.
+- Trang "Hà Nội 3D · phát lại" chỉ đổi bảng điều khiển; cảnh 3D của trang này **vẫn kiểu cũ**.
 
-Quy tắc mới: bước con ≤ `min(0,5 s, 0,7·Δx/√(2·g·h_max))`, các bước con trong một lần gọi **bằng nhau**.
+## 3. Lỗi có sẵn đã phát hiện và sửa
 
-**Ảnh hưởng đến hành vi:** thành phố sống gọi bước 0,5 s nên vẫn một bước con mỗi lần; kết quả kịch bản chỉ đổi ở mức làm tròn (`env_test`: thể tích lệch ≤ 4 m³ trên 144 761 m³; độ sâu lớn nhất và diện tích ngập in ra giống hệt).
-
-## 3. Tệp thay đổi
-
-- `frontend/web/src/lib/hanoiLive/environment/flood.ts`
-- Mới: `frontend/web/tools/flood_numerics_test.ts`, `tools/make_flood_reference.py`, `tools/fixtures/flood_reference_python.json`
-- `scripts/report/report_text.py` (công thức bước thời gian trong báo cáo §4.6)
-- `docs/HANDOFF_LIVE_CITY.md` (+ bản sao `hanoi-live-city/` qua `sync.sh`), `docs/PROJECT_STATUS.md`
-
-## 4. Kiểm thử đã chạy (27/12/2026)
-
-| Lệnh | Kết quả |
+| Lỗi | Ảnh hưởng trước khi sửa |
 |---|---|
-| `tsx tools/flood_numerics_test.ts` | 12/12 đạt (~10 s). Trên mã cũ: 11/12 trượt (một số chỉ vì độ chính xác Float32) |
-| `tsx tools/env_test.ts` | chạy xong, không lỗi; sai số khối lượng ≤ 1,3e-13 |
-| `tsx tools/storm_test.ts` | chạy xong, không lỗi (in thống kê, không có ngưỡng đạt/trượt) |
+| Tam giác mặt đất quay mặt xuống (`liveGround.ts`) | Đất ướt, bùn, cỏ không bao giờ hiện ra |
+| anime.js v4 bỏ qua `direction: "alternate"` (`animate.ts`) | Hiệu ứng lặp giật về đầu |
+| CSS `.metric-value span + span` | Số liệu chính hiển thị cỡ chữ đơn vị |
+| Lưới trang chủ không co; ô đăng nhập co theo chữ | Tràn ngang trên điện thoại; ô nhập rất hẹp |
+| Trang đăng nhập ghi "33 module phân tích" | Giao diện có 35; nay đếm từ danh sách chung |
+| Bảng điều khiển đè lên mô hình trong trang "Sa bàn sống" | Khoảng một nửa thành phố bị che |
+| Bảng số liệu phát lại ghi "thời gian thực" | Thực ra là phát lại kết quả; đã đổi tên |
+
+## 4. Tệp thay đổi
+
+`git diff --stat c856b7a` trên nhánh: `frontend/web/src/**` (chính là `lib/hanoiLive/render/`, `components/`, `pages/`, các file CSS), `index.html`, `live.html`, `package.json`, `package-lock.json` (thêm 4 gói phông), `docs/PROJECT_STATUS.md`.
+
+## 5. Kiểm thử đã chạy (28/12/2026)
+
+| Lệnh / cách kiểm | Kết quả |
+|---|---|
+| `npm run typecheck`, `npm run build` (`@hcos/web`) | đạt (cảnh báo sẵn có: một chunk > 500 kB) |
+| `node tools/ui_smoke.cjs` (trang `live.html`, Chromium headless) | 10/10 đạt, không có lỗi console của ứng dụng |
+| `tsx tools/flood_numerics_test.ts` | 12/12 đạt |
 | `tsx tools/scn_test.ts` / `nn_test.ts` / `ai_test.ts` | 12/12, 8/8, 10/10 đạt |
-| `npm run typecheck` và `npm run build` (`@hcos/web`) | đạt |
-| `python -m pytest -q` trong `simulation-core` | 1812 đạt (không sửa mã Python) |
-| `tools/nn_parity.ts` | không chạy (cần file chuẩn sinh từ Python; không liên quan bộ giải ngập) |
+| `tsx tools/env_test.ts`, `tools/storm_test.ts` | chạy xong, mã thoát 0 (in số liệu, không có ngưỡng) |
+| Xem ảnh chụp: đăng nhập, trang chủ ngày/đêm/điện thoại, phân tích, phát lại, sa bàn sống (trong app, toàn màn hình, điện thoại), ngày/đêm/ngập | đã xem; lỗi thấy được đã sửa |
+| `pytest` trong `simulation-core` | **không chạy lại** (không sửa mã Python; lần gần nhất 27/12: 1812 đạt) |
 
-## 5. Trạng thái khoa học
+## 6. Trạng thái khoa học
 
-- **Kiểm chứng mã (verification), bộ giải ngập TS:** nước tĩnh; bảo toàn thể tích; hội tụ bậc hai trên nghiệm giải tích sóng đứng tuyến tính (bậc quan sát 2,03–2,04); khớp bộ giải Python chuẩn, RMSE 0,16 mm (ca ướt hoàn toàn, dưới tới hạn).
+- **Kiểm chứng mã (verification), bộ giải ngập TS (27/12):** nước tĩnh; bảo toàn thể tích; hội tụ bậc hai trên nghiệm giải tích sóng đứng tuyến tính (bậc 2,03–2,04); khớp bộ giải Python chuẩn, RMSE 0,16 mm (ca ướt hoàn toàn, dưới tới hạn).
 - **Thẩm định (validation) với quan trắc thật: chưa có.** **Hiệu chuẩn: chưa có.** DEM, sông, cống, trạm bơm là dữ liệu tổng hợp/giả định (nhãn U). Không được coi kết quả ngập là dự báo cho Hà Nội.
+- Giao diện mới không làm kết quả đáng tin hơn; nó ghi "dữ liệu tổng hợp · chưa hiệu chỉnh" trên trang chủ, chân trang và bản đồ.
 
-## 6. Lỗi và hạn chế còn tồn tại
+## 7. Lỗi và hạn chế còn tồn tại
 
-1. **Sai đơn vị:** `environment.ts` đặt `pumpQ = drainMmH × 0,4`, lấy mm/h rồi dùng như m³/s.
-2. **Hai bộ giải lệch nhau ở mặt trước ướt–khô.** Ca vỡ đập xuống đất khô, 120 s, TS bước 0,5 s: so với Python ở bước thời gian đã khớp (`cfl=0.25`) lệch RMSE 4,9 mm, lớn nhất 16 mm; so với Python mặc định (`cfl=0.7`) lệch tới 54 mm, phần lớn do bước thời gian (riêng Python đổi bước đã lệch 11 mm). Chưa tách nguyên nhân phần còn lại; TS có giới hạn Froude 0,8 và ngưỡng mặt 2 mm, Python không giới hạn, ngưỡng 1 mm.
-3. Lược đồ tiến–lùi vẫn nhạy với bước không đều. Quy tắc bước con đã kiểm cho nhiều kiểu gọi, chưa chứng minh cho mọi kiểu.
-4. Gọi `step()` với `dt` lớn chậm hơn trước (bước con ≤ 0,5 s, nhiều hơn khoảng 3 lần giới hạn CFL). Hiện không nơi nào gọi quá 0,5 s.
-5. **Chưa có CI** (kho không có `.github/`): các test trên không tự chạy khi push/PR.
-6. `run_id` của `simulation-core` chỉ băm các tệp trong `simulator._CODE_FILES`; đổi mô-đun khác hoặc mã TypeScript thì `run_id` không đổi.
-7. `docs/report/` (bản 22/12) còn mô tả bước thời gian cũ cho tới khi dựng lại bằng `scripts/report/build_report.py` (cần sinh lại cả `evidence/`).
-8. CSP mặc định của `helmet` (`backend/api/src/app.ts`) chặn lời gọi AI bên ngoài (ghi nhận từ đợt kiểm toán trước, chưa kiểm lại).
+1. **Sai đơn vị:** `environment.ts` đặt `pumpQ = drainMmH × 0,4`, lấy mm/h rồi dùng như m³/s (#1).
+2. **Hai bộ giải lệch nhau ở mặt trước ướt–khô** (#3): ca vỡ đập xuống đất khô, 120 s, TS bước 0,5 s so với Python `cfl=0.25` lệch RMSE 4,9 mm, lớn nhất 16 mm; so với Python `cfl=0.7` lệch tới 54 mm, phần lớn do bước thời gian.
+3. **Chưa đo hiệu năng trên card đồ họa thật.** Chromium headless dựng bằng phần mềm đạt khoảng 10 khung hình/giây; có nút "Đồ họa nhẹ".
+4. Cảnh 3D của trang phát lại chưa theo phong cách mới.
+5. Trên điện thoại, bảng điều khiển của sa bàn chiếm nửa trên màn hình (ẩn được bằng nút "Ẩn bảng").
+6. Lược đồ ngập tiến–lùi vẫn nhạy với bước không đều; `step()` với `dt` lớn chậm hơn trước. Hiện không nơi nào gọi quá 0,5 s.
+7. **Chưa có CI** (không có `.github/`) (#2).
+8. `run_id` của `simulation-core` chỉ băm các tệp trong `simulator._CODE_FILES`.
+9. `docs/report/` (bản 22/12) còn mô tả bước thời gian ngập cũ.
+10. CSP mặc định của `helmet` (`backend/api/src/app.ts`) chặn lời gọi AI bên ngoài (ghi nhận từ đợt kiểm toán trước, chưa kiểm lại).
 
-## 7. Việc dang dở
+## 8. Việc dang dở
 
-- **Làm lại giao diện web và bản đồ 3D** (yêu cầu ngày 27/12): mới khảo sát, **chưa sửa mã**. Nhánh cục bộ `feat/web-sa-ban` đang trùng `main`. Định hướng: phong cách "Sa bàn và Sử ký Thăng Long" (lộ trình §14–§15, gửi ngoài kho).
+- Chủ kho duyệt `feat/web-sa-ban` rồi mới gộp vào `main`.
 
-## 8. Ba việc ưu tiên tiếp theo
+## 9. Ba việc ưu tiên tiếp theo
 
 1. (#1) Sửa đơn vị công suất bơm: tham số riêng tính bằng m³/s (giữ mặc định 16 m³/s để hành vi không đổi), ghi nguồn/nhãn, thêm test thể tích bơm.
 2. (#2) CI tối thiểu trong `.github/workflows/`: `npm ci`, typecheck, build, `flood_numerics_test.ts`, các test headless, `pytest`.
 3. (#3) Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
 
-## 9. Lệnh tiếp tục
+## 10. Đợt 27/12: độ tin cậy số học của bộ giải ngập (`environment/flood.ts`)
+
+Mỗi lỗi được tái hiện trước khi sửa (cùng bộ test chạy trên mã cũ: 11/12 trượt). Tệp mới: `tools/flood_numerics_test.ts`, `tools/make_flood_reference.py`, `tools/fixtures/flood_reference_python.json`.
+
+| Lỗi | Trên mã cũ | Sau khi sửa |
+|---|---|---|
+| CFL một chiều (0,7·Δx/c) cho lưới hai chiều; bước con không đều gây khuếch đại sóng | Gợn 1 mm, gọi bước 5–100 s: mặt nước lệch tới 3,1 m | ≤ 0,08 mm |
+| Ô hồ không được tính trong `h_max` | Ô hồ lệch 4,5–11 m | ≤ 0,08 mm |
+| Tối đa 50 bước con, phần còn lại của `dt` bị bỏ âm thầm | `step(600)` chỉ mô phỏng 22 % | Đủ 600 s; `dt`/mưa không hợp lệ thì ném lỗi |
+| Ô sông bị rút quá thể tích rồi kẹp về 0 trước khi hạch toán | 36 % nước sinh ra từ hư không (bước 100 s) | Khớp đến 1e-9 |
+| Nguồn điểm không được ghi vào lưu lượng vào | `massError()` = 200 | 7e-16 |
+| Độ sâu và lưu lượng lưu Float32 | Sai số khối lượng tới 3,0e-3 | 1,3e-13 |
+
+Quy tắc: bước con ≤ `min(0,5 s, 0,7·Δx/√(2·g·h_max))`, các bước con trong một lần gọi bằng nhau.
+
+## 11. Lệnh tiếp tục
 
 ```bash
 git clone https://github.com/noname254014/simulation && cd simulation
+git checkout feat/web-sa-ban    # hoặc main sau khi gộp
 npm ci
 cd frontend/web
-npx tsx tools/flood_numerics_test.ts
-npx tsx tools/env_test.ts && npx tsx tools/scn_test.ts && npx tsx tools/nn_test.ts
 npm run typecheck && npm run build
-python3 tools/make_flood_reference.py        # chỉ khi cố ý đổi ca đối chiếu (sinh lại fixture)
+npx tsx tools/flood_numerics_test.ts
+npx tsx tools/env_test.ts && npx tsx tools/scn_test.ts && npx tsx tools/nn_test.ts && npx tsx tools/ai_test.ts
+npx vite --host 127.0.0.1 --port 5199 &                       # máy chủ thử
+NODE_PATH=$(npm root -g):$PWD/../../node_modules node tools/ui_smoke.cjs /tmp/ui_smoke   # cần Playwright
 cd ../../simulation-core && python3 -m pytest -q -p no:cacheprovider
 ```
