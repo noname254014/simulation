@@ -1,7 +1,7 @@
 # PROJECT_STATUS — trạng thái dự án (HUSIP / Hanoi City OS)
 
 > Đọc file này đầu mỗi phiên. Cập nhật trước khi kết thúc phiên. Chỉ ghi "đã làm" khi đã chạy kiểm tra và xem kết quả.
-> Cập nhật: **2026-12-28** (phiên: làm lại giao diện web và bản đồ 3D).
+> Cập nhật: **2026-12-29** (phiên: làm lại giao diện web và bản đồ 3D).
 
 ## 1. Nhánh và commit
 
@@ -11,10 +11,11 @@
   - `0ae60a8` bản đồ ngập theo cấp độ sâu, nút điều khiển góc nhìn, phông đóng gói, bảng sơn mài
   - `c41ddad` giao diện ứng dụng "Sa bàn Thăng Long", menu theo chương, trang chủ cổng thành
   - `57af296` camera canh sa bàn vào khoảng trống giữa các bảng
+  - `eced257` cảnh đêm nhìn từ xa rõ hơn
   - commit tài liệu này
 - Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main`, `fix/flood-numerics` đã nằm trong lịch sử `main` (chưa xóa).
 
-## 2. Việc đã làm (28/12): giao diện web và bản đồ 3D
+## 2. Việc đã làm (28–29/12): giao diện web và bản đồ 3D
 
 Đợt này **chỉ đổi phần hiển thị**. Không đổi mã mô phỏng: `lib/hanoiLive` ngoài thư mục `render/`, `simulation-core/` và `backend/` giữ nguyên.
 
@@ -40,7 +41,7 @@
 
 `git diff --stat c856b7a` trên nhánh: `frontend/web/src/**` (chính là `lib/hanoiLive/render/`, `components/`, `pages/`, các file CSS), `index.html`, `live.html`, `package.json`, `package-lock.json` (thêm 4 gói phông), `docs/PROJECT_STATUS.md`.
 
-## 5. Kiểm thử đã chạy (28/12/2026)
+## 5. Kiểm thử đã chạy (28–29/12/2026)
 
 | Lệnh / cách kiểm | Kết quả |
 |---|---|
