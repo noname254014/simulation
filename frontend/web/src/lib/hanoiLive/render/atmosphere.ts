@@ -39,6 +39,8 @@ export class Atmosphere {
   night = 0;
   day = 1;
   flash = 0;
+  /** extra camera distance [m] of the default view; the clear-weather haze starts that much farther out */
+  viewPull = 0;
   private readonly cs: CityScene;
   private readonly sky = new SkyDome();
   private readonly uniforms: SkyUniforms;
@@ -173,8 +175,8 @@ export class Atmosphere {
     const fog = cs.scene.fog as THREE.Fog | null;
     if (fog) {
       fog.color.copy(this.horizon);
-      fog.near = Math.max(30, 2400 * (1 - 0.985 * inp.fog) * (1 - 0.4 * storm));
-      fog.far = Math.max(380, 9500 * (1 - 0.9 * inp.fog) * (1 - 0.3 * storm));
+      fog.near = Math.max(30, 2400 * (1 - 0.985 * inp.fog) * (1 - 0.4 * storm)) + this.viewPull * (1 - inp.fog);
+      fog.far = Math.max(380, 9500 * (1 - 0.9 * inp.fog) * (1 - 0.3 * storm)) + this.viewPull;
     }
     this.sky.update(this.zenith, this.horizon, this.sunDir, this.tmp.copy(this.sunColor).multiplyScalar(clear), this.night * clear);
 

@@ -12,7 +12,7 @@
  * machine cannot keep up the surplus simulated time is dropped and `achievedSpeed` reports the real ratio) so the viewer never freezes.
  * Hooks (`beforeStep`, `afterStep`) let the scenario engine and the neural orchestrator act on the engine without the renderer knowing about them.
  */
-import type { CityScene } from "../../hanoiCity/CityScene";
+import type { CameraMode, CityScene } from "../../hanoiCity/CityScene";
 import * as THREE from "three";
 import type { LiveEngine } from "../engine";
 import { AgentsLayer } from "./agentsLayer";
@@ -35,6 +35,14 @@ export interface LiveStats {
   drawn: { cars: number; motos: number; buses: number; peds: number; trains: number };
 }
 
+/** Parts of the canvas covered by panels [CSS px]. */
+export interface ViewInsets {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 export class LiveRenderer {
   engine: LiveEngine;
   playing = true;
@@ -52,8 +60,15 @@ export class LiveRenderer {
   private readonly diorama: Diorama;
   private readonly water: WaterLayer;
   private intro: { t: number; from: THREE.Vector3; to: THREE.Vector3 } | null = null;
-  private readonly stopIntro = (): void => {
+  private insets: ViewInsets = { left: 0, right: 0, top: 0, bottom: 0 };
+  private viewKey = "";
+  private framedMode: "orbit" | "top" = "orbit";
+  /** Once the user has moved the camera, panel or window changes re-centre the view but no longer move the camera. */
+  private userMoved = false;
+  private readonly bounds: MapBounds;
+  private readonly onUserStart = (): void => {
     this.intro = null;
+    this.userMoved = true;
   };
   private readonly cs: CityScene;
   private buildings!: LiveBuildings;
@@ -88,7 +103,8 @@ export class LiveRenderer {
     this.diorama = new Diorama(bounds);
     this.water = new WaterLayer(cs.waterData, bounds, this.sky);
     cs.scene.add(this.diorama.group, this.water.group);
-    this.frameModel(bounds);
+    this.bounds = bounds;
+    this.frameModel();
     this.build();
     cs.liveHook = (dt, now) => this.frame(dt, now);
   }
@@ -108,27 +124,88 @@ export class LiveRenderer {
   }
 
   /** Default view: the whole sand table, seen from the south; a short fly-in unless the user prefers reduced motion. */
-  private frameModel(b: MapBounds): void {
+  private frameModel(): void {
     const cs = this.cs;
-    const cx = (b.x0 + b.x1) / 2;
-    const cz = -(b.y0 + b.y1) / 2;
-    const w = b.x1 - b.x0;
-    // the control panels cover the sides: stand far enough for the whole model to fit between them
-    const el = cs.renderer.domElement; // not sized yet (resize() comes later): read the laid-out canvas
-    const aspect = el.clientWidth && el.clientHeight ? Math.max(0.5, el.clientWidth / el.clientHeight) : 1.6;
-    const fit = Math.max(1, 1.6 / aspect);
-    const target = new THREE.Vector3(cx, 0, cz + 60);
-    const to = target.clone().add(new THREE.Vector3(w * 0.17, w * 0.72, w * 0.9).multiplyScalar(fit));
+    const { target, position } = this.framedView("orbit");
     cs.controls.target.copy(target);
-    cs.camera.position.copy(to);
+    cs.camera.position.copy(position);
     cs.controls.update();
     cs.controls.autoRotateSpeed = 0.35;
+    cs.controls.addEventListener("start", this.onUserStart);
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const from = target.clone().add(new THREE.Vector3(w * 0.02, w * 1.9, w * 0.7).multiplyScalar(fit));
-      this.intro = { t: 0, from, to };
+      const from = this.flyInFrom(target, position);
+      this.intro = { t: 0, from, to: position };
       cs.camera.position.copy(from);
-      cs.controls.addEventListener("start", this.stopIntro);
     }
+  }
+
+  private flyInFrom(target: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
+    return target.clone().add(new THREE.Vector3(0.02, 1.9, 0.7).multiplyScalar(to.distanceTo(target) / 1.165));
+  }
+
+  /** Camera that shows the whole model inside the part of the screen the control panels leave free. */
+  private framedView(mode: "orbit" | "top"): { target: THREE.Vector3; position: THREE.Vector3 } {
+    const b = this.bounds;
+    const cs = this.cs;
+    const el = cs.renderer.domElement; // may not be sized yet (resize() comes later)
+    const W = el.clientWidth || 1600;
+    const H = el.clientHeight || 1000;
+    const { left, right, top, bottom } = this.insets;
+    const tanV = Math.tan(THREE.MathUtils.degToRad(cs.camera.fov) / 2);
+    const tanH = tanV * (W / H);
+    const ax = Math.max(0.3, (W - left - right) / W);
+    const ay = Math.max(0.3, (H - top - bottom) / H) * 0.94;
+    const target = new THREE.Vector3((b.x0 + b.x1) / 2, 0, -(b.y0 + b.y1) / 2 + (mode === "orbit" ? 60 : 0));
+    const back = (mode === "orbit" ? new THREE.Vector3(0.17, 0.72, 0.9) : new THREE.Vector3(0, 1, 0.001)).normalize();
+    const side = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+    const up = back.clone().cross(side);
+    const m = (b.x1 - b.x0) * 0.02;
+    const v = new THREE.Vector3();
+    let dist = 0;
+    for (const x of [b.x0 - m, b.x1 + m])
+      for (const z of [-b.y1 - m, -b.y0 + m])
+        for (const y of [-40, 80]) {
+          v.set(x, y, z).sub(target);
+          const near = v.dot(back);
+          dist = Math.max(dist, Math.abs(v.dot(side)) / (ax * tanH) + near, Math.abs(v.dot(up)) / (ay * tanV) + near);
+        }
+    // a camera that has to stand farther back must not lose the model in the clear-weather haze
+    this.atmo.viewPull = Math.max(0, dist - (b.x1 - b.x0) * 1.17);
+    return { target, position: target.clone().addScaledVector(back, dist) };
+  }
+
+  /** Screen space the panels cover [CSS px]: the view is centred in what stays free and, until the user moves the camera, sized to fit it. */
+  setInsets(insets: ViewInsets): void {
+    const el = this.cs.renderer.domElement;
+    const key = [el.clientWidth, el.clientHeight, insets.left, insets.right, insets.top, insets.bottom].map(Math.round).join();
+    if (key === this.viewKey) return;
+    this.viewKey = key;
+    this.insets = insets;
+    const W = el.clientWidth;
+    const H = el.clientHeight;
+    if (!W || !H) this.cs.camera.clearViewOffset();
+    else this.cs.camera.setViewOffset(W, H, (insets.right - insets.left) / 2, (insets.bottom - insets.top) / 2, W, H);
+    if (this.userMoved) return;
+    const { target, position } = this.framedView(this.framedMode);
+    this.cs.controls.target.copy(target);
+    if (this.intro) {
+      this.intro.from = this.flyInFrom(target, position);
+      this.intro.to = position;
+    } else this.cs.camera.position.copy(position);
+    this.cs.controls.update();
+  }
+
+  /** Camera buttons of the live view: "orbit" and "top" frame the whole table; "street" and "follow" are the scene's own views. */
+  setView(m: CameraMode): void {
+    this.intro = null;
+    this.cs.setCameraMode(m);
+    this.userMoved = m === "street" || m === "follow";
+    if (m === "street" || m === "follow") return;
+    this.framedMode = m;
+    const { target, position } = this.framedView(m);
+    this.cs.controls.target.copy(target);
+    this.cs.camera.position.copy(position);
+    this.cs.controls.update();
   }
 
   setWaterStyle(style: WaterStyle): void {
@@ -149,6 +226,7 @@ export class LiveRenderer {
 
   setAutoRotate(on: boolean): void {
     this.intro = null;
+    if (on) this.userMoved = true;
     this.cs.controls.autoRotate = on;
   }
 
@@ -250,7 +328,8 @@ export class LiveRenderer {
 
   dispose(): void {
     this.cs.liveHook = null;
-    this.cs.controls.removeEventListener("start", this.stopIntro);
+    this.cs.controls.removeEventListener("start", this.onUserStart);
+    this.cs.camera.clearViewOffset();
     this.cs.setLiveMode(false);
     this.disposeLayers();
     this.cs.scene.remove(this.diorama.group, this.water.group);

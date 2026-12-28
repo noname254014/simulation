@@ -48,7 +48,7 @@ export function CityTab({ app }: { app: LiveApp }) {
       <div className="hc-h">Camera</div>
       <div className="hc-row" role="group" aria-label="Chế độ camera">
         {CAMERAS.map((m) => (
-          <button key={m.id} type="button" className="hc-btn" aria-pressed={cam === m.id} onClick={() => { setCam(m.id); app.scene.setCameraMode(m.id); }}>
+          <button key={m.id} type="button" className="hc-btn" aria-pressed={cam === m.id} onClick={() => { setCam(m.id); app.renderer.setView(m.id); }}>
             {m.label}
           </button>
         ))}

@@ -3,6 +3,8 @@
 .hl-right { width: 310px; }
 .hl-hud { top: 12px; background: rgb(20 16 13 / 89%); white-space: nowrap; }
 .hl-hide { position: absolute; bottom: 14px; right: 14px; z-index: 3; }
+.hc-btn.hl-hide { background: rgb(20 16 13 / 89%); border-color: rgb(184 146 58 / 45%); }
+.hc-btn.hl-hide[aria-pressed="true"] { background: var(--gilt-bright); }
 .hl-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 6px 0 8px; }
 .hl-tab { border: 1px solid rgb(184 146 58 / 28%); background: rgb(239 227 198 / 5%); color: #d9cfb6; border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
 .hl-tab[aria-selected="true"] { background: var(--gilt-bright); color: var(--ink); border-color: var(--gilt-bright); font-weight: 600; }

@@ -3,6 +3,7 @@ import "../hanoiCity.css";
 import "../hanoiLive.css";
 import type { CityBundle } from "../lib/hanoiCity/types";
 import { LiveApp } from "../lib/hanoiLive/app/LiveApp";
+import type { ViewInsets } from "../lib/hanoiLive/render/LiveRenderer";
 import { DEPTH_CLASSES } from "../lib/hanoiLive/render/theme";
 import { AiTab } from "./hanoiLive/AiTab";
 import { CityTab } from "./hanoiLive/CityTab";
@@ -26,6 +27,22 @@ const TABS: { id: Tab; label: string; narrow?: boolean }[] = [
   { id: "result", label: "Kết quả" },
   { id: "monitor", label: "Giám sát", narrow: true },
 ];
+
+/** Canvas area covered by the side panels (or by a full-width sheet on phones). */
+function panelInsets(root: HTMLElement, canvas: HTMLCanvasElement): ViewInsets {
+  const c = canvas.getBoundingClientRect();
+  const out: ViewInsets = { left: 0, right: 0, top: 0, bottom: 0 };
+  for (const panel of root.querySelectorAll<HTMLElement>(".hl-left, .hl-right")) {
+    const r = panel.getBoundingClientRect();
+    if (!r.width || !r.height) continue; // hidden by the narrow-screen layout
+    if (r.width > c.width * 0.7) {
+      if (r.top + r.height / 2 < c.top + c.height / 2) out.top = Math.max(out.top, r.bottom - c.top);
+      else out.bottom = Math.max(out.bottom, c.bottom - r.top);
+    } else if (r.left + r.width / 2 < c.left + c.width / 2) out.left = Math.max(out.left, r.right - c.left);
+    else out.right = Math.max(out.right, c.right - r.left);
+  }
+  return out;
+}
 
 interface Props {
   /** URL prefix that serves city.json and orchestrator_weights.json */
@@ -78,6 +95,19 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
       setApp(null);
     };
   }, [dataBase]);
+
+  // centre the 3D view in the part of the canvas that the panels leave free
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const root = canvas?.parentElement;
+    if (!app || !canvas || !root) return;
+    const measure = (): void => app.renderer.setInsets(panelInsets(root, canvas));
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    root.querySelectorAll(".hl-left, .hl-right").forEach((panel) => observer.observe(panel));
+    measure();
+    return () => observer.disconnect();
+  }, [app, hidden]);
 
   // jump to the results tab when a scenario finishes
   const lastRes = useRef<unknown>(null);
