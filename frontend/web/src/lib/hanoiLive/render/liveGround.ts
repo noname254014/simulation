@@ -14,7 +14,7 @@ import * as THREE from "three";
 import type { Flood } from "../environment/flood";
 import type { Terrain } from "../environment/terrain";
 import type { Surface } from "../physics/surface";
-import { DEPTH_CLASSES, WAVE_GLSL, type SkyUniforms, type WaterStyle } from "./theme";
+import { DEPTH_CLASSES, DEPTH_MIN, WAVE_GLSL, type SkyUniforms, type WaterStyle } from "./theme";
 
 const lin = (hex: string): [number, number, number] => {
   const c = new THREE.Color(hex);
@@ -151,7 +151,7 @@ export class LiveGround {
         ${WAVE_GLSL}
         ${classGlsl()}
         void main() {
-          if (vD < 0.01) discard;
+          if (vD < (uData > 0.5 ? ${DEPTH_MIN.toFixed(3)} : 0.01)) discard;
           float cover = smoothstep(0.01, 0.1, vD);
           vec3 n = waveNormal(vW.xz * 2.3, uTime * 1.4, 0.07);
           vec3 v = normalize(cameraPosition - vW);
@@ -162,7 +162,7 @@ export class LiveGround {
             col = depthColour(vD) * (0.55 + 0.45 * uLight);
             col = mix(col, vec3(0.93), depthLine(vD) * 0.55);
             col += uSunColor * spec * 0.2;
-            a = mix(0.55, 0.92, cover);
+            a = mix(0.6, 0.92, smoothstep(0.08, 0.14, vD));
           } else {
             float deep = clamp(vD / 1.5, 0.0, 1.0);
             vec3 mud = mix(vec3(0.19, 0.125, 0.06), vec3(0.045, 0.03, 0.018), deep) * (0.2 + 0.8 * uLight);

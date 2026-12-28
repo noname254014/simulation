@@ -55,6 +55,23 @@ export function CityTab({ app }: { app: LiveApp }) {
       </div>
 
       <div className="hc-h">Hiển thị</div>
+      <div className="hc-row" role="group" aria-label="Cách tô nước ngập">
+        {([["real", "Nước thực cảnh"], ["depth", "Theo độ sâu"]] as const).map(([id, label]) => (
+          <button key={id} type="button" className="hc-btn" aria-pressed={r.waterStyle === id} onClick={() => { r.setWaterStyle(id); force((n) => n + 1); }}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="hc-row" role="group" aria-label="Đồ họa" style={{ marginTop: 6 }}>
+        {([["high", "Đồ họa đẹp"], ["low", "Đồ họa nhẹ"]] as const).map(([id, label]) => (
+          <button key={id} type="button" className="hc-btn" aria-pressed={r.quality === id} onClick={() => { r.setQuality(id); force((n) => n + 1); }}>
+            {label}
+          </button>
+        ))}
+        <button type="button" className="hc-btn" aria-pressed={r.autoRotate} onClick={() => { r.setAutoRotate(!r.autoRotate); force((n) => n + 1); }}>
+          Bay quanh
+        </button>
+      </div>
       <div className="hc-slider">
         <label htmlFor="hl-fe">Phóng đại độ sâu nước (chỉ hình ảnh)</label>
         <span>×{r.floodScale}</span>
@@ -62,7 +79,7 @@ export function CityTab({ app }: { app: LiveApp }) {
         <span />
       </div>
       <p className="hc-note">
-        Thành phố vận hành tự do: cư dân chọn ngẫu nhiên một tòa nhà (mô hình hấp dẫn), chọn đi bộ / xe máy / ô tô / metro (logit đa thức), xe theo IDM, dừng đèn đỏ. Kéo chuột để xoay, cuộn để phóng to. Bảng bên phải theo dõi thông số thực tế theo thời gian thực.
+        Thành phố vận hành tự do: cư dân chọn ngẫu nhiên một tòa nhà (mô hình hấp dẫn), chọn đi bộ / xe máy / ô tô / metro (logit đa thức), xe theo IDM, dừng đèn đỏ. Kéo chuột để xoay, cuộn để phóng to. Bảng bên phải theo dõi trạng thái mô phỏng theo thời gian thực.
       </p>
     </div>
   );

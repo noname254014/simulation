@@ -3,6 +3,7 @@ import "../hanoiCity.css";
 import "../hanoiLive.css";
 import type { CityBundle } from "../lib/hanoiCity/types";
 import { LiveApp } from "../lib/hanoiLive/app/LiveApp";
+import { DEPTH_CLASSES } from "../lib/hanoiLive/render/theme";
 import { AiTab } from "./hanoiLive/AiTab";
 import { CityTab } from "./hanoiLive/CityTab";
 import { fmtClock, fmtDur, useTick } from "./hanoiLive/common";
@@ -103,8 +104,22 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
               <span>{rn.def.name} — {fmtDur(rn.t)} / {fmtDur(rn.def.durationS)}</span>
             </>
           ) : (
-            <span style={{ color: "#8be3a3" }}>Thành phố bình thường</span>
+            <span style={{ color: "#8fc9a8" }}>Thành phố bình thường</span>
           )}
+          <span className="hl-provenance">Dữ liệu tổng hợp · chưa hiệu chỉnh</span>
+        </div>
+      )}
+
+      {app && app.renderer.waterStyle === "depth" && (
+        <div className="hc-panel hl-legend" role="note" aria-label="Chú giải độ sâu nước">
+          <b>Độ sâu nước trên mặt đất</b>
+          {DEPTH_CLASSES.map((c) => (
+            <span key={c.label}>
+              <i style={{ background: c.colour }} />
+              {c.label}
+            </span>
+          ))}
+          <small>Kết quả mô hình trên địa hình tổng hợp, không dùng để quyết định đi lại. Bảng bên tính diện tích ngập từ 10 cm.</small>
         </div>
       )}
 
@@ -131,8 +146,8 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
       )}
 
       {app && !hidden && (
-        <aside className="hc-panel hc-right hl-right" aria-label="Thông số thực tế theo thời gian thực">
-          <div className="hc-h" style={{ marginTop: 0 }}>Thông số thực tế · thời gian thực</div>
+        <aside className="hc-panel hc-right hl-right" aria-label="Trạng thái mô phỏng theo thời gian thực">
+          <div className="hc-h" style={{ marginTop: 0 }}>Trạng thái mô phỏng</div>
           <MonitorPanel app={app} />
         </aside>
       )}

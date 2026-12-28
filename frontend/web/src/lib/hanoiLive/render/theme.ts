@@ -4,10 +4,14 @@
  */
 import * as THREE from "three";
 
-/** Water depth classes (above the permanent water level): reversed viridis, shallow = yellow, deep = violet; readable with colour-vision deficiency. */
+/**
+ * Water depth classes (above the permanent water level): reversed viridis, shallow = yellow, deep = violet; readable with colour-vision deficiency.
+ * Films thinner than `DEPTH_MIN` are not painted; the 10 cm limit matches the flooded-area statistic (`FloodStats.inundatedKm2`).
+ */
+export const DEPTH_MIN = 0.05;
 export const DEPTH_CLASSES = [
-  { upTo: 0.15, colour: "#fde725", label: "dưới 15 cm" },
-  { upTo: 0.3, colour: "#5ec962", label: "15–30 cm" },
+  { upTo: 0.1, colour: "#fde725", label: "5–10 cm" },
+  { upTo: 0.3, colour: "#5ec962", label: "10–30 cm" },
   { upTo: 0.6, colour: "#21918c", label: "30–60 cm" },
   { upTo: 1.0, colour: "#3b528b", label: "60–100 cm" },
   { upTo: Infinity, colour: "#440154", label: "trên 100 cm" },
