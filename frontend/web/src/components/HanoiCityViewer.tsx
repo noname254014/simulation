@@ -302,7 +302,7 @@ export function HanoiCityViewer({ base, standalone = false }: Props) {
       </aside>
 
       <aside className="hc-panel hc-right" aria-label="Chỉ số">
-        <div className="hc-h" style={{ marginTop: 0 }}>Chỉ số thời gian thực</div>
+        <div className="hc-h" style={{ marginTop: 0 }}>Chỉ số mô phỏng đang phát</div>
         <div className="hc-kpis">
           <div className="hc-kpi"><small>Xe trên mạng</small><b>{fmt(kpi.vehicles)}<em>PCU</em></b></div>
           <div className={`hc-kpi ${(kpi.origin_queue ?? 0) > 3000 ? "hc-bad" : (kpi.origin_queue ?? 0) > 500 ? "hc-warn" : ""}`}><small>Hàng chờ vào mạng</small><b>{fmt(kpi.origin_queue)}<em>PCU</em></b></div>

@@ -2,16 +2,48 @@
  * Ground and flood water of the living city.
  *
  *   ground mesh  - one vertex per grid corner (values = mean of the adjacent cells), flat at y = -0.03, colour from land cover, elevation shade,
- *                  soil wetness (`Flood.wet`, darker) and mud (`Surface.mud`, brown); water cells (lake / river) are blue.
+ *                  soil wetness (`Flood.wet`, darker and slightly glossy tone) and mud (`Surface.mud`, brown); water cells (lake / river) are blue.
  *   flood mesh   - same grid, vertex height 0.10 + scale x d, d = water depth above the permanent water level (`Flood.h - h0`); vertices with
- *                  d < 4 mm are sunk under the ground so only the wet area is visible; vertex alpha ramps 0 -> 0.82 between 1 and 12 cm and
- *                  the tone goes from tan (shallow, sediment-laden) to dark brown (deep).
+ *                  d < 1 cm are sunk under the ground so only the wet area is visible.  Two styles of the same data:
+ *                    "real"  muddy water (tan when shallow, dark brown when deep) with small waves and a sky reflection,
+ *                    "depth" flat colour per depth class (`DEPTH_CLASSES`, also used by the legend) over a muted base map, with contour lines
+ *                            at the class limits.  The depth is the true one; the exaggeration only raises the surface.
  * `update()` is called at ~2 Hz (the flood field itself changes on a seconds scale); nothing is allocated per call.
  */
 import * as THREE from "three";
 import type { Flood } from "../environment/flood";
 import type { Terrain } from "../environment/terrain";
 import type { Surface } from "../physics/surface";
+import { DEPTH_CLASSES, DEPTH_MIN, WAVE_GLSL, type SkyUniforms, type WaterStyle } from "./theme";
+
+const lin = (hex: string): [number, number, number] => {
+  const c = new THREE.Color(hex);
+  return [c.r, c.g, c.b];
+};
+const LAND = lin("#aaa28f"); // paved block ground
+const GRASS = lin("#6f9150");
+const WATER = lin("#2e6f8e");
+const MUD = lin("#6b4f33");
+
+const classGlsl = (): string => {
+  const parts = DEPTH_CLASSES.map((c) => {
+    const [r, g, b] = lin(c.colour);
+    return `vec3(${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})`;
+  });
+  const limits = DEPTH_CLASSES.slice(0, -1).map((c) => c.upTo.toFixed(3));
+  return `
+vec3 depthColour(float d) {
+  vec3 c = ${parts[0]};
+  ${limits.map((l, i) => `c = mix(c, ${parts[i + 1]}, step(${l}, d));`).join("\n  ")}
+  return c;
+}
+float depthLine(float d) {
+  float w = max(fwidth(d), 0.004);
+  return max(max(1.0 - smoothstep(0.0, w * 1.2, abs(d - ${limits[0]})), 1.0 - smoothstep(0.0, w * 1.2, abs(d - ${limits[1]}))),
+             max(1.0 - smoothstep(0.0, w * 1.2, abs(d - ${limits[2]})), 1.0 - smoothstep(0.0, w * 1.2, abs(d - ${limits[3]}))));
+}
+`;
+};
 
 export class LiveGround {
   readonly ground: THREE.Mesh;
@@ -25,14 +57,16 @@ export class LiveGround {
   private readonly gPos: Float32Array;
   private readonly gCol: Float32Array;
   private readonly wPos: Float32Array;
-  private readonly wCol: Float32Array;
+  private readonly wDepth: Float32Array;
   private readonly nxv: number;
   private readonly nyv: number;
   private readonly zMin: number;
   private readonly zMax: number;
-  private readonly wmat: THREE.MeshBasicMaterial;
+  private readonly gmat: THREE.MeshLambertMaterial;
+  private readonly wmat: THREE.ShaderMaterial;
+  private mute = 0;
 
-  constructor(terrain: Terrain, flood: Flood, surface: Surface) {
+  constructor(terrain: Terrain, flood: Flood, surface: Surface, sky: SkyUniforms) {
     this.terrain = terrain;
     this.fl = flood;
     this.surface = surface;
@@ -53,7 +87,7 @@ export class LiveGround {
     this.gPos = new Float32Array(nv * 3);
     this.gCol = new Float32Array(nv * 3);
     this.wPos = new Float32Array(nv * 3);
-    this.wCol = new Float32Array(nv * 4);
+    this.wDepth = new Float32Array(nv);
     for (let j = 0; j < this.nyv; j++) {
       for (let i = 0; i < this.nxv; i++) {
         const k = j * this.nxv + i;
@@ -71,31 +105,93 @@ export class LiveGround {
         const c = a + this.nxv;
         const d = c + 1;
         // counter-clockwise seen from above (three: +y up, z = -north)
-        idx.push(a, c, b, b, c, d);
+        idx.push(a, b, c, b, d, c);
       }
     }
-    const mk = (pos: Float32Array, col: Float32Array, itemCol: number): THREE.BufferGeometry => {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-      geo.setAttribute("color", new THREE.BufferAttribute(col, itemCol).setUsage(THREE.DynamicDrawUsage));
-      geo.setIndex(idx);
-      geo.computeBoundingSphere();
-      return geo;
-    };
-    const gmat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.ground = new THREE.Mesh(mk(this.gPos, this.gCol, 3), gmat);
-    this.ground.up.set(0, 1, 0);
-    this.wmat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    this.flood = new THREE.Mesh(mk(this.wPos, this.wCol, 4), this.wmat);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(this.gPos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(this.gCol, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    this.gmat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.ground = new THREE.Mesh(geo, this.gmat);
+    this.ground.receiveShadow = true;
+    this.ground.frustumCulled = false;
+
+    const wgeo = new THREE.BufferGeometry();
+    wgeo.setAttribute("position", new THREE.BufferAttribute(this.wPos, 3).setUsage(THREE.DynamicDrawUsage));
+    wgeo.setAttribute("aDepth", new THREE.BufferAttribute(this.wDepth, 1).setUsage(THREE.DynamicDrawUsage));
+    wgeo.setIndex(idx);
+    const uniforms = Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), sky, { uData: { value: 0 } });
+    this.wmat = new THREE.ShaderMaterial({
+      uniforms,
+      fog: true,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        attribute float aDepth;
+        varying float vD;
+        varying vec3 vW;
+        #include <fog_pars_vertex>
+        void main() {
+          vD = aDepth;
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vW = w.xyz;
+          vec4 mvPosition = viewMatrix * w;
+          gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform vec3 uSkyColor; uniform float uLight; uniform float uData;
+        varying float vD;
+        varying vec3 vW;
+        #include <fog_pars_fragment>
+        ${WAVE_GLSL}
+        ${classGlsl()}
+        void main() {
+          if (vD < (uData > 0.5 ? ${DEPTH_MIN.toFixed(3)} : 0.01)) discard;
+          float cover = smoothstep(0.01, 0.1, vD);
+          vec3 n = waveNormal(vW.xz * 2.3, uTime * 1.4, 0.07);
+          vec3 v = normalize(cameraPosition - vW);
+          float spec = pow(max(dot(reflect(-uSunDir, n), v), 0.0), 90.0);
+          vec3 col;
+          float a;
+          if (uData > 0.5) {
+            col = depthColour(vD) * (0.55 + 0.45 * uLight);
+            col = mix(col, vec3(0.93), depthLine(vD) * 0.55);
+            col += uSunColor * spec * 0.2;
+            a = mix(0.6, 0.92, smoothstep(0.08, 0.14, vD));
+          } else {
+            float deep = clamp(vD / 1.5, 0.0, 1.0);
+            vec3 mud = mix(vec3(0.19, 0.125, 0.06), vec3(0.045, 0.03, 0.018), deep) * (0.2 + 0.8 * uLight);
+            float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+            float ripple = smoothstep(0.35, 0.9, n.x * 14.0 + n.z * 9.0) * 0.12;
+            col = mix(mud, uSkyColor, 0.3 + 0.6 * fres + ripple) + uSunColor * spec * 0.7;
+            // thin foam line along the water's edge
+            col += vec3(0.25, 0.23, 0.2) * uLight * (1.0 - smoothstep(0.015, 0.06, vD));
+            a = cover * 0.88;
+          }
+          gl_FragColor = vec4(col, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+        }`,
+    });
+    this.flood = new THREE.Mesh(wgeo, this.wmat);
     this.flood.renderOrder = 4;
     this.flood.frustumCulled = false;
-    this.ground.frustumCulled = false;
     this.update();
   }
 
-  /** Brightness of the water (night). */
-  setLight(f: number): void {
-    this.wmat.color.setScalar(f);
+  setStyle(style: WaterStyle): void {
+    this.wmat.uniforms.uData!.value = style === "depth" ? 1 : 0;
+    const m = style === "depth" ? 1 : 0;
+    if (m !== this.mute) {
+      this.mute = m;
+      this.update();
+    }
   }
 
   update(): void {
@@ -110,6 +206,7 @@ export class LiveGround {
     const h = this.fl.h;
     const dz = this.zMax - this.zMin;
     const sc = this.scale;
+    const mute = this.mute * 0.85;
     for (let j = 0; j < this.nyv; j++) {
       for (let i = 0; i < this.nxv; i++) {
         let n = 0;
@@ -128,20 +225,16 @@ export class LiveGround {
             let cg: number;
             let cb: number;
             if (water[c]) {
-              cr = 0.16;
-              cg = 0.4;
-              cb = 0.6;
+              [cr, cg, cb] = WATER;
             } else {
               const grass = paved[c] ? 0 : Math.min(1, Math.max(0, (phi[c]! - 0.7) / 0.3));
-              cr = 0.49 + (0.40 - 0.49) * grass;
-              cg = 0.51 + (0.52 - 0.51) * grass;
-              cb = 0.47 + (0.33 - 0.47) * grass;
-              const shade = 0.93 + 0.07 * ((z[c]! - this.zMin) / dz);
-              const dark = 1 - 0.28 * wet[c]!;
-              const m = Math.min(1, mud[c]!) * 0.8;
-              cr = (cr * shade * dark) * (1 - m) + 0.33 * m;
-              cg = (cg * shade * dark) * (1 - m) + 0.25 * m;
-              cb = (cb * shade * dark) * (1 - m) + 0.17 * m;
+              // a little field-to-field variation on unpaved land (decorative)
+              const patch = 1 + grass * 0.22 * (((Math.imul((ci >> 2) * 73856093 ^ (cj >> 1) * 19349663, 83492791) >>> 24) / 255) - 0.5);
+              const shade = (0.82 + 0.18 * ((z[c]! - this.zMin) / dz)) * (1 - 0.42 * wet[c]!) * patch;
+              const m = Math.min(1, mud[c]!) * 0.85;
+              cr = (LAND[0] + (GRASS[0] - LAND[0]) * grass) * shade * (1 - m) + MUD[0] * m;
+              cg = (LAND[1] + (GRASS[1] - LAND[1]) * grass) * shade * (1 - m) + MUD[1] * m;
+              cb = (LAND[2] + (GRASS[2] - LAND[2]) * grass) * shade * (1 - m) + MUD[2] * m;
             }
             r += cr;
             gg += cg;
@@ -151,34 +244,27 @@ export class LiveGround {
         }
         const k = j * this.nxv + i;
         if (n > 0) {
-          // colours above are written as display (sRGB-like) values; the renderer treats vertex colours as linear -> square (gamma ~2)
-          this.gCol[k * 3] = (r / n) ** 2;
-          this.gCol[k * 3 + 1] = (gg / n) ** 2;
-          this.gCol[k * 3 + 2] = (b / n) ** 2;
+          r /= n;
+          gg /= n;
+          b /= n;
+          const grey = 0.3 * r + 0.6 * gg + 0.1 * b;
+          this.gCol[k * 3] = r + (grey - r) * mute;
+          this.gCol[k * 3 + 1] = gg + (grey - gg) * mute;
+          this.gCol[k * 3 + 2] = b + (grey - b) * mute;
           depth /= n;
         }
-        if (depth < 0.004) {
-          this.wPos[k * 3 + 1] = -0.6;
-          this.wCol[k * 4 + 3] = 0;
-        } else {
-          this.wPos[k * 3 + 1] = 0.1 + sc * depth;
-          const a = Math.min(1, Math.max(0, (depth - 0.01) / 0.11));
-          const deep = Math.min(1, depth / 1.5);
-          this.wCol[k * 4] = (0.42 - 0.2 * deep) ** 2;
-          this.wCol[k * 4 + 1] = (0.35 - 0.17 * deep) ** 2;
-          this.wCol[k * 4 + 2] = (0.25 - 0.12 * deep) ** 2;
-          this.wCol[k * 4 + 3] = a * 0.82;
-        }
+        this.wDepth[k] = depth;
+        this.wPos[k * 3 + 1] = depth < 0.01 ? -0.6 : 0.1 + sc * depth;
       }
     }
     (this.ground.geometry.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
     (this.flood.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
-    (this.flood.geometry.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
+    (this.flood.geometry.getAttribute("aDepth") as THREE.BufferAttribute).needsUpdate = true;
   }
 
   dispose(): void {
     this.ground.geometry.dispose();
-    (this.ground.material as THREE.Material).dispose();
+    this.gmat.dispose();
     this.flood.geometry.dispose();
     this.wmat.dispose();
   }

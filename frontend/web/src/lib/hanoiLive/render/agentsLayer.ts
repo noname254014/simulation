@@ -1,6 +1,6 @@
 /**
  * Moving things of the living city: cars, motorbikes (with rider), buses, pedestrians (with umbrellas in the rain), metro trains, accident /
- * barrier obstacles and night-time headlights, drawn as instanced meshes.
+ * barrier obstacles and, at night, head lamps, tail lamps and head-lamp light on the road, drawn as instanced meshes.
  *
  * The engine advances in fixed steps (0.5 s); the renderer runs at the display rate.  After every engine step `capture()` stores, per entity id,
  * the previous and the current pose; `draw(alpha)` interpolates (position linearly, heading along the shortest arc), so motion is smooth at any
@@ -118,6 +118,9 @@ export class AgentsLayer {
   private readonly headM: THREE.InstancedMesh;
   private readonly umbM: THREE.InstancedMesh;
   private readonly lightM: THREE.InstancedMesh;
+  private readonly beamM: THREE.InstancedMesh;
+  private readonly beamTex = beamTexture();
+  private beamN = 0;
   private readonly trainM: THREE.InstancedMesh;
   private readonly trainSlots = new Map<number, { s0: number; s1: number; line: number; dir: number; id: number; seen: number }>();
   private stamp = 0;
@@ -148,7 +151,14 @@ export class AgentsLayer {
     this.pedM = mk(body, new THREE.MeshLambertMaterial(), CAP.ped);
     this.headM = mk(new THREE.SphereGeometry(0.14, 8, 6).translate(0, 1.62, 0), new THREE.MeshLambertMaterial({ color: 0xe9c9a5 }), CAP.ped);
     this.umbM = mk(new THREE.ConeGeometry(0.62, 0.32, 10).translate(0, 2.05, 0), new THREE.MeshLambertMaterial(), CAP.ped);
-    this.lightM = mk(new THREE.SphereGeometry(0.2, 6, 4), new THREE.MeshBasicMaterial({ color: 0xfff1c0, toneMapped: false }), (CAP.car + CAP.bus) * 2 + CAP.moto);
+    this.lightM = mk(new THREE.SphereGeometry(0.2, 6, 4), new THREE.MeshBasicMaterial({ toneMapped: false }), ((CAP.car + CAP.bus) * 2 + CAP.moto) * 2);
+    this.beamM = mk(
+      new THREE.PlaneGeometry(13, 6).rotateX(-Math.PI / 2).translate(6.5, 0, 0),
+      new THREE.MeshBasicMaterial({ map: this.beamTex, color: 0x6a5a36, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }),
+      CAP.car + CAP.bus + CAP.moto,
+    );
+    this.beamM.renderOrder = 3;
+    for (const im of [this.carM, this.motoM, this.busM, this.trainM]) im.castShadow = true;
   }
 
   private slot(key: number): Slot {
@@ -258,7 +268,7 @@ export class AgentsLayer {
           const base = s.kind === 5 ? 0x9a2020 : CAR_COLOURS[s.tone % CAR_COLOURS.length]!;
           this.carM.setColorAt(cnt.car, this.c.setHex(base).multiplyScalar(s.dim));
           cnt.car++;
-          if (showLights && s.kind === 0) this.lights(x, y, ang, 2.1, 0.62, 2);
+          if (showLights && s.kind === 0) this.vehicleLights(x, y, ang, 2.1, 0.62, 2);
           break;
         }
         case 1: {
@@ -267,7 +277,7 @@ export class AgentsLayer {
           this.motoM.setMatrixAt(cnt.moto, this.m);
           this.motoM.setColorAt(cnt.moto, this.c.setHex(s.tone % 3 === 0 ? PED_COLOURS[s.tone % PED_COLOURS.length]! : MOTO_COLOURS[s.tone % MOTO_COLOURS.length]!).multiplyScalar(s.dim));
           cnt.moto++;
-          if (showLights) this.lights(x, y, ang, 0.95, 0, 1);
+          if (showLights) this.vehicleLights(x, y, ang, 0.95, 0, 1);
           break;
         }
         case 2: {
@@ -276,7 +286,7 @@ export class AgentsLayer {
           this.busM.setMatrixAt(cnt.bus, this.m);
           this.busM.setColorAt(cnt.bus, this.c.setHex(s.tone % 2 ? 0x2f9e6a : 0x2b6cb0).multiplyScalar(s.dim));
           cnt.bus++;
-          if (showLights) this.lights(x, y, ang, 5.6, 0.9, 2);
+          if (showLights) this.vehicleLights(x, y, ang, 5.6, 0.9, 2);
           break;
         }
         case 4: {
@@ -311,24 +321,36 @@ export class AgentsLayer {
     this.finish(this.pedM, cnt.ped);
     this.finish(this.headM, cnt.ped);
     this.finish(this.umbM, cnt.ped);
-    this.lightM.count = this.lightN;
-    this.lightM.instanceMatrix.needsUpdate = true;
+    this.finish(this.lightM, this.lightN);
+    this.finish(this.beamM, this.beamN);
     this.lightN = 0;
+    this.beamN = 0;
     this.drawTrains(alpha);
   }
 
   private lightN = 0;
 
-  private lights(x: number, y: number, ang: number, fwd: number, half: number, n: number): void {
+  /** Head lamps (warm white) and tail lamps (red) of one vehicle, plus the light its head lamps throw on the road. */
+  private vehicleLights(x: number, y: number, ang: number, fwd: number, half: number, n: number): void {
     const cs = Math.cos(ang);
     const sn = Math.sin(ang);
-    for (let k = 0; k < n; k++) {
-      const side = n === 1 ? 0 : k === 0 ? half : -half;
-      const lx = x + cs * fwd - sn * side;
-      const ly = y + sn * fwd + cs * side;
-      if (this.lightN >= this.lightM.instanceMatrix.count) return;
-      this.m.makeTranslation(lx, 0.75, -ly);
-      this.lightM.setMatrixAt(this.lightN++, this.m);
+    for (const end of [1, -1]) {
+      for (let k = 0; k < n; k++) {
+        const side = n === 1 ? 0 : k === 0 ? half : -half;
+        const lx = x + cs * fwd * end - sn * side;
+        const ly = y + sn * fwd * end + cs * side;
+        if (this.lightN >= this.lightM.instanceMatrix.count) return;
+        const r = end > 0 ? 1 : 0.6;
+        this.m.makeScale(r, r, r).setPosition(lx, 0.75, -ly);
+        this.lightM.setMatrixAt(this.lightN, this.m);
+        this.lightM.setColorAt(this.lightN++, end > 0 ? this.c.setRGB(1.0, 0.88, 0.55) : this.c.setRGB(0.9, 0.02, 0.01));
+      }
+    }
+    if (this.beamN < this.beamM.instanceMatrix.count) {
+      this.q.setFromAxisAngle(this.yAxis, ang);
+      const wide = n === 1 ? 0.6 : 1;
+      this.m.compose(this.e.set(x + cs * fwd, 0.13, -(y + sn * fwd)), this.q, this.sc.set(wide, 1, wide));
+      this.beamM.setMatrixAt(this.beamN++, this.m);
     }
   }
 
@@ -371,5 +393,28 @@ export class AgentsLayer {
       (im.material as THREE.Material).dispose();
       im.dispose();
     }
+    this.beamTex.dispose();
   }
+}
+
+/** Soft cone of light: bright next to the vehicle, fading forwards and to the sides (u = forwards). */
+function beamTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 32;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(c.width, c.height);
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const u = x / (c.width - 1);
+      const v = Math.abs((y / (c.height - 1)) * 2 - 1);
+      const spread = 0.3 + 0.7 * u;
+      const a = Math.max(0, 1 - u) ** 1.6 * Math.max(0, 1 - (v / spread) ** 2);
+      img.data.set([255, 255, 255, Math.round(255 * a)], (y * c.width + x) * 4);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

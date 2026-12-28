@@ -2,8 +2,10 @@
  * Sky, light, fog, rain and lightning of the living city.
  *
  *   sun elevation   el = sin(pi (hour - 6) / 12): day factor smoothstep(-0.05, 0.35, el), night factor 1 - smoothstep(-0.12, 0.12, el) (lit windows),
- *                   dusk tint around el = 0.
+ *                   dusk tint around el = 0.  Below the horizon the same directional light becomes a dim blue moon on the opposite side.
  *   storm darkness  `Weather.storm` (0..1) dims the sun / hemisphere light and greys the sky; fog shortens the visibility range.
+ *   city glow       warm light from below at night, scaled by grid power: a blackout leaves only the moon.
+ *   shadows         one directional shadow map fitted around the camera target (follows the view).
  *   rain            LineSegments whose positions are computed in the vertex shader (no per-frame CPU work): a box of streaks around the camera target
  *                   wraps in x / z / y; the streak direction follows (wind x 0.8, -9 m/s fall); the number of drawn streaks follows the intensity.
  *   lightning       random flash in heavy storms, decays with e^(-9 t).
@@ -11,6 +13,8 @@
  */
 import * as THREE from "three";
 import type { CityScene } from "../../hanoiCity/CityScene";
+import { SkyDome } from "./skyDome";
+import type { SkyUniforms } from "./theme";
 
 const RAIN_N = 9000;
 
@@ -27,21 +31,37 @@ export interface AtmoInput {
   windU: number;
   windV: number;
   heatC: number;
+  /** grid power 0..1 (city glow at night) */
+  power: number;
 }
 
 export class Atmosphere {
   night = 0;
   day = 1;
   flash = 0;
+  /** extra camera distance [m] of the default view; the clear-weather haze starts that much farther out */
+  viewPull = 0;
   private readonly cs: CityScene;
+  private readonly sky = new SkyDome();
+  private readonly uniforms: SkyUniforms;
   private readonly rain: THREE.LineSegments;
   private readonly uni: { uTime: { value: number }; uCenter: { value: THREE.Vector3 }; uHalf: { value: number }; uVel: { value: THREE.Vector3 }; uLen: { value: number }; uAlpha: { value: number } };
-  private readonly tmpA = new THREE.Color();
-  private readonly tmpB = new THREE.Color();
+  private readonly zenith = new THREE.Color();
+  private readonly horizon = new THREE.Color();
+  private readonly sunColor = new THREE.Color();
+  private readonly sunDir = new THREE.Vector3();
+  private readonly tmp = new THREE.Color();
   private clock = 0;
 
-  constructor(cs: CityScene) {
+  constructor(cs: CityScene, uniforms: SkyUniforms) {
     this.cs = cs;
+    this.uniforms = uniforms;
+    cs.scene.add(this.sky.mesh);
+    const sh = cs.sun.shadow;
+    sh.mapSize.set(2048, 2048);
+    sh.bias = -0.0003;
+    sh.normalBias = 0.6;
+    cs.scene.add(cs.sun.target);
     const seed = new Float32Array(RAIN_N * 2 * 3);
     const end = new Float32Array(RAIN_N * 2);
     const pos = new Float32Array(RAIN_N * 2 * 3);
@@ -90,47 +110,93 @@ export class Atmosphere {
     const cs = this.cs;
     this.clock += dtWall;
     const el = Math.sin((Math.PI * (inp.hour - 6)) / 12);
-    this.day = smooth(-0.05, 0.35, el);
+    this.day = smooth(-0.1, 0.28, el);
     this.night = 1 - smooth(-0.12, 0.12, el);
-    const dusk = Math.exp(-((el / 0.16) ** 2));
+    const dusk = Math.exp(-((el / 0.2) ** 2));
     const storm = inp.storm;
     // lightning
     if (storm > 0.55 && inp.rainMmH > 25 && Math.random() < dtWall * 0.12 * storm) this.flash = 1;
     this.flash *= Math.exp(-9 * dtWall);
-    // sky
-    const sky = this.tmpA.setRGB(0.61, 0.78, 0.9).lerp(this.tmpB.setRGB(0.03, 0.045, 0.1), 1 - this.day);
-    sky.r += 0.5 * dusk * 0.5;
-    sky.g += 0.25 * dusk * 0.5;
-    sky.b += 0.1 * dusk * 0.5;
-    sky.lerp(this.tmpB.setRGB(0.38, 0.4, 0.43).multiplyScalar(0.25 + 0.75 * this.day), storm * 0.8);
-    sky.lerp(this.tmpB.setRGB(0.72, 0.74, 0.76).multiplyScalar(0.2 + 0.8 * this.day), inp.fog * 0.7);
-    if (inp.heatC > 0) sky.lerp(this.tmpB.setRGB(0.95, 0.85, 0.7), Math.min(0.3, inp.heatC / 40));
-    sky.lerp(this.tmpB.setRGB(0.85, 0.9, 1), this.flash * 0.45);
-    cs.bg.copy(sky);
+
+    // sky colours (sRGB values, converted by setStyle-like calls)
+    const night = 1 - this.day;
+    this.zenith.set("#4f86c9").lerp(this.tmp.set("#070d1f"), night);
+    this.horizon.set("#cfdde6").lerp(this.tmp.set("#1b2440"), night);
+    this.zenith.lerp(this.tmp.set("#4a4f86"), dusk * 0.55 * (1 - storm));
+    this.horizon.lerp(this.tmp.set("#f0a064"), dusk * 0.75 * (1 - storm));
+    if (inp.heatC > 0) this.horizon.lerp(this.tmp.set("#f3dcb4"), Math.min(0.5, inp.heatC / 20) * this.day);
+    const grey = this.tmp.set("#5f666f").multiplyScalar(0.2 + 0.8 * this.day);
+    this.zenith.lerp(grey.clone().multiplyScalar(0.75), storm * 0.85);
+    this.horizon.lerp(grey, storm * 0.85);
+    const mist = this.tmp.set("#c3c7ca").multiplyScalar(0.2 + 0.8 * this.day);
+    this.zenith.lerp(mist, inp.fog * 0.75);
+    this.horizon.lerp(mist, inp.fog * 0.85);
+    if (this.flash > 0.01) {
+      this.zenith.lerp(this.tmp.set("#dfe6ff"), this.flash * 0.45);
+      this.horizon.lerp(this.tmp.set("#dfe6ff"), this.flash * 0.45);
+    }
+
+    // sun or moon
+    const ang = (Math.PI * (inp.hour - 6)) / 12;
+    const up = el > -0.02;
+    const az = up ? ang : ang + Math.PI;
+    this.sunDir.set(-Math.cos(az), Math.max(0.12, Math.abs(Math.sin(az))), 0.55).normalize();
+    if (up) this.sunColor.set("#fff2da").lerp(this.tmp.set("#ff9b4a"), dusk * 0.9);
+    else this.sunColor.set("#9db4ff");
+    const clear = (1 - storm * 0.85) * (1 - inp.fog * 0.7);
+    cs.sun.color.copy(this.sunColor);
+    cs.sun.intensity = (up ? 0.35 + 2.1 * this.day : 0.4 * this.night) * (1 - 0.7 * storm) * (1 - 0.4 * inp.fog) + this.flash * 1.5;
+
+    // shadow camera fitted around the view target
+    const target = cs.controls.target;
+    const dist = cs.camera.position.distanceTo(target);
+    const half = Math.min(1500, Math.max(90, dist * 0.6));
+    const cam = cs.sun.shadow.camera;
+    if (Math.abs(cam.right - half) > half * 0.05) {
+      cam.left = -half;
+      cam.right = half;
+      cam.top = half;
+      cam.bottom = -half;
+      cam.near = 100;
+      cam.far = 5000;
+      cam.updateProjectionMatrix();
+    }
+    cs.sun.target.position.set(target.x, 0, target.z);
+    cs.sun.position.copy(this.sunDir).multiplyScalar(2200).add(cs.sun.target.position);
+    cs.sun.shadow.normalBias = half / 900;
+
+    // ambient: sky above, ground bounce by day, city glow by night (only with power)
+    const power = inp.power;
+    cs.hemi.color.set("#cfe2ff").lerp(this.tmp.set("#e7cfc4"), dusk * 0.6).lerp(this.tmp.set("#4d5f9c"), this.night);
+    cs.hemi.groundColor.set("#8a7a5c").lerp(this.tmp.set("#10131f").lerp(new THREE.Color("#7a4c22"), power * 0.85), this.night);
+    cs.hemi.intensity = (0.78 + 0.62 * this.day) * (1 - 0.35 * storm) + this.flash * 1.4;
+
+    cs.bg.copy(this.horizon);
     const fog = cs.scene.fog as THREE.Fog | null;
     if (fog) {
-      fog.color.copy(sky);
-      fog.near = Math.max(30, 1500 * (1 - 0.97 * inp.fog) * (1 - 0.35 * storm));
-      fog.far = Math.max(380, 6500 * (1 - 0.82 * inp.fog) * (1 - 0.3 * storm));
+      fog.color.copy(this.horizon);
+      fog.near = Math.max(30, 2400 * (1 - 0.985 * inp.fog) * (1 - 0.4 * storm)) + this.viewPull * (1 - inp.fog);
+      fog.far = Math.max(380, 9500 * (1 - 0.9 * inp.fog) * (1 - 0.3 * storm)) + this.viewPull;
     }
-    cs.hemi.intensity = 0.2 + 0.8 * this.day * (1 - 0.45 * storm) + this.flash * 0.9;
-    cs.sun.intensity = 1.2 * this.day * (1 - 0.75 * storm);
-    const ang = (Math.PI * (inp.hour - 6)) / 12;
-    cs.sun.position.set(-Math.cos(ang) * 900, Math.max(40, Math.sin(ang) * 900), 500);
-    cs.sun.color.setRGB(1, 0.95 - 0.25 * dusk, 0.85 - 0.4 * dusk);
+    this.sky.update(this.zenith, this.horizon, this.sunDir, this.tmp.copy(this.sunColor).multiplyScalar(clear), this.night * clear);
+
+    // shared water uniforms
+    this.uniforms.uTime.value = this.clock;
+    this.uniforms.uSunDir.value.copy(this.sunDir);
+    this.uniforms.uSunColor.value.copy(this.sunColor).multiplyScalar(clear * (up ? 0.3 + 0.7 * this.day : 0.25));
+    this.uniforms.uSkyColor.value.copy(this.horizon).lerp(this.zenith, 0.35);
+    this.uniforms.uLight.value = 0.22 + 0.78 * this.day * (1 - 0.45 * storm);
 
     // rain
     const r = inp.rainMmH;
     if (r > 0.25) {
       this.rain.visible = true;
-      const tgt = cs.controls.target;
-      const dist = cs.camera.position.distanceTo(tgt);
-      const half = Math.min(650, Math.max(90, dist * 0.55));
-      this.uni.uHalf.value = half;
-      this.uni.uCenter.value.set(tgt.x, 0, tgt.z);
+      const h = Math.min(650, Math.max(90, dist * 0.55));
+      this.uni.uHalf.value = h;
+      this.uni.uCenter.value.set(target.x, 0, target.z);
       this.uni.uTime.value = this.clock;
       this.uni.uVel.value.set(inp.windU * 0.8, -9.5, -inp.windV * 0.8);
-      this.uni.uLen.value = 1.4 + half * 0.012;
+      this.uni.uLen.value = 1.4 + h * 0.012;
       this.uni.uAlpha.value = Math.min(0.55, 0.16 + r / 140);
       const n = Math.floor(RAIN_N * Math.min(1, 0.08 + r / 70));
       this.rain.geometry.setDrawRange(0, n * 2);
@@ -138,8 +204,10 @@ export class Atmosphere {
   }
 
   dispose(): void {
-    this.cs.scene.remove(this.rain);
+    this.cs.scene.remove(this.rain, this.sky.mesh, this.cs.sun.target);
+    this.sky.dispose();
     this.rain.geometry.dispose();
     (this.rain.material as THREE.Material).dispose();
+    this.cs.sun.shadow.dispose();
   }
 }

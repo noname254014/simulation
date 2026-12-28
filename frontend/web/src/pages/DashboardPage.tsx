@@ -1,7 +1,8 @@
 import { Link } from "react-router";
 import { useRunsQuery, useScenariosQuery } from "../api/api";
 import { errorMessage } from "../lib/errors";
-import { formatNumber, MetricCard, PageHeading } from "../components/Ui";
+import { formatNumber, MetricCard } from "../components/Ui";
+import { GateHero } from "../components/GateHero";
 
 export function DashboardPage() {
   const scenarios = useScenariosQuery();
@@ -15,16 +16,16 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHeading
-        eyebrow="TỔNG QUAN ĐIỀU HÀNH"
-        title="Phòng thí nghiệm đô thị"
-        description="Theo dõi các kịch bản giao thông và ngập trên mạng mô phỏng tổng hợp."
-        action={
-          <Link className="button button-primary" to="/scenarios/new">
-            Tạo kịch bản <span aria-hidden="true">↗</span>
-          </Link>
-        }
-      />
+      <GateHero>
+        <div className="eyebrow">Cổng thành</div>
+        <h1>Sa bàn Thăng Long</h1>
+        <p>Mô phỏng giao thông và ngập trên một đô thị tổng hợp: dựng kịch bản, chạy mô hình, so sánh kết quả.</p>
+        <div className="gate-hero-actions">
+          <Link className="button button-primary" to="/hanoi-live">Vào sa bàn sống</Link>
+          <Link className="button button-outline" to="/scenarios/new">Tạo kịch bản</Link>
+        </div>
+        <small className="gate-hero-note">Dữ liệu tổng hợp, mô hình chưa hiệu chỉnh: không dùng để quyết định ngoài đời.</small>
+      </GateHero>
       {error && <div className="notice notice-error">{error}</div>}
       <div className="metrics-grid">
         <MetricCard

@@ -3,6 +3,8 @@ import { Link, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthContext";
 import { errorMessage } from "../lib/errors";
 import { floatLoop, pulseLoop, staggerEntrance } from "../lib/animate";
+import { DrumSun } from "../components/Ornaments";
+import { ALL_MODULES } from "../lib/analysisModules";
 
 export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const registering = mode === "register";
@@ -61,10 +63,10 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           ref={(el) => { orbRefs.current[2] = el; }}
         />
         <div className="brand auth-brand">
-          <div className="brand-mark">H</div>
+          <span className="brand-mark"><DrumSun size={40} /></span>
           <div>
-            <strong>HANOI CITY OS</strong>
-            <span>SIMULATION CONSOLE</span>
+            <strong>Hanoi City OS</strong>
+            <span>Sa bàn Thăng Long</span>
           </div>
         </div>
         <div className="auth-art-copy">
@@ -77,7 +79,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           <div className="auth-art-metrics">
             <span><strong>05 s</strong><small>Bước CTM</small></span>
             <span><strong>03</strong><small>Ô lưu vực</small></span>
-            <span><strong>33</strong><small>Module phân tích</small></span>
+            <span><strong>{ALL_MODULES.length}</strong><small>Module phân tích</small></span>
           </div>
         </div>
         <div className="auth-art-footer">Môi trường cục bộ — không dùng cho vận hành thực tế</div>

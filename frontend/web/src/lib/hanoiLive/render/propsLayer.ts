@@ -7,6 +7,7 @@
  *               cleared: cut logs on the ground;  crown shrinks and turns brown with `branch` loss.
  *   furniture   tilt about the base towards the fall direction, then lies down; billboard plates / shop signs vanish when detached (frames stay).
  *   signal head colour = `Signals.aspect` of the pole's own approach link (dark during a blackout).
+ *   night       standing, powered lamps get a halo and a pool of light on the ground (none once fallen, dimmed to nothing in a blackout).
  *   debris      one instanced box per live particle, size / colour per kind, tumbling while airborne, riding on the flood surface when floating.
  */
 import * as THREE from "three";
@@ -16,6 +17,7 @@ import { AIR, FLOAT, LODGED, MAX as DEBRIS_MAX, type Debris } from "../physics/d
 import type { Furniture, FurnitureType, Item } from "../physics/furniture";
 import type { Vegetation } from "../physics/vegetation";
 import { GREEN, NO_SIGNAL, RED, YELLOW, type Signals } from "../signals";
+import { radialTexture } from "./theme";
 
 function paint(g: THREE.BufferGeometry, c: THREE.ColorRepresentation): THREE.BufferGeometry {
   const col = new THREE.Color(c);
@@ -61,6 +63,10 @@ export class PropsLayer {
   private readonly axis = new THREE.Vector3();
   private readonly eul = new THREE.Euler();
   private readonly yAxis = new THREE.Vector3(0, 1, 0);
+  private readonly glow = radialTexture();
+  private pools: THREE.InstancedMesh | null = null;
+  private halos: THREE.Points | null = null;
+  private night = 0;
 
   constructor(veg: Vegetation, furn: Furniture, deb: Debris, sig: Signals) {
     this.veg = veg;
@@ -77,7 +83,7 @@ export class PropsLayer {
     const nt = Math.max(1, veg.trees.length);
     this.treeAnim = new Float32Array(nt);
     this.trunk = add(new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.25, 1, 7).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0x5b4332 }), nt));
-    const crownGeo = [new THREE.IcosahedronGeometry(1, 1), new THREE.SphereGeometry(1, 8, 5), new THREE.ConeGeometry(1, 2.2, 8)];
+    const crownGeo = [lumpyCrown(0), lumpyCrown(1), new THREE.ConeGeometry(1, 2.2, 8)];
     for (let k = 0; k < 3; k++) {
       const mat = new THREE.MeshLambertMaterial({ flatShading: true });
       const im = add(new THREE.InstancedMesh(crownGeo[k]!, mat, nt));
@@ -119,6 +125,25 @@ export class PropsLayer {
       let extra: THREE.InstancedMesh | null = null;
       if (d.extra) extra = add(new THREE.InstancedMesh(d.extra, d.extraMat ?? lamb(), items.length));
       this.types.set(type, { body, extra, items });
+    }
+
+    for (const ch of this.group.children) {
+      ch.castShadow = true;
+      ch.receiveShadow = true;
+    }
+
+    // ---- street lighting at night
+    const lamps = counts.get("lamp")?.length ?? 0;
+    if (lamps) {
+      const poolMat = new THREE.MeshBasicMaterial({ map: this.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false });
+      this.pools = add(new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, lamps));
+      this.pools.renderOrder = 3;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(lamps * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(lamps * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      this.halos = new THREE.Points(geo, new THREE.PointsMaterial({ map: this.glow, size: 8, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+      this.halos.frustumCulled = false;
+      this.group.add(this.halos);
     }
 
     // ---- debris
@@ -213,6 +238,8 @@ export class PropsLayer {
 
   private drawFurniture(dtWall: number, time: number, engineT: number, wind: number, windDir: number, night: number): void {
     const items = this.furn.items;
+    this.night = night;
+    let nPool = 0;
     for (const [type, rec] of this.types) {
       let n = 0;
       for (const idx of rec.items) {
@@ -244,6 +271,7 @@ export class PropsLayer {
           rec.extra.setMatrixAt(n, this.m);
           this.extraColour(rec.extra, n, type, it, idx, night, engineT);
         }
+        if (type === "lamp" && this.pools && this.halos) this.lampLight(nPool++, it);
         n++;
       }
       rec.body.count = n;
@@ -254,6 +282,38 @@ export class PropsLayer {
         if (rec.extra.instanceColor) rec.extra.instanceColor.needsUpdate = true;
       }
     }
+    this.finishLights();
+  }
+
+  /** Halo at the lamp head and a pool of light under it (`this.q` / `this.v` hold the pose of the lamp). */
+  private lampLight(i: number, it: Item): void {
+    const power = it.state === 2 ? 0 : this.lampPower;
+    const k = this.night * this.night * power;
+    this.v2.set(1.2, 7.7, 0).applyQuaternion(this.q).add(this.v);
+    const pos = this.halos!.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const col = this.halos!.geometry.getAttribute("color") as THREE.BufferAttribute;
+    pos.setXYZ(i, this.v2.x, this.v2.y, this.v2.z);
+    col.setXYZ(i, 0.9 * k, 0.62 * k, 0.3 * k);
+    const size = k > 0.01 ? 24 : 0;
+    this.m.makeScale(size, 1, size).setPosition(this.v2.x, 0.14, this.v2.z);
+    this.pools!.setMatrixAt(i, this.m);
+    this.pools!.setColorAt(i, this.c.setRGB(0.75 * k, 0.48 * k, 0.2 * k));
+  }
+
+  /** Lamp halos keep a visible size when the whole table is seen from far away. */
+  setViewDistance(d: number): void {
+    if (this.halos) (this.halos.material as THREE.PointsMaterial).size = 8 * Math.min(2.2, Math.max(1, d / 1400));
+  }
+
+  private finishLights(): void {
+    if (!this.pools || !this.halos) return;
+    const on = this.night > 0.02;
+    this.pools.visible = on;
+    this.halos.visible = on;
+    this.pools.instanceMatrix.needsUpdate = true;
+    if (this.pools.instanceColor) this.pools.instanceColor.needsUpdate = true;
+    this.halos.geometry.getAttribute("position").needsUpdate = true;
+    this.halos.geometry.getAttribute("color").needsUpdate = true;
   }
 
   private extraColour(im: THREE.InstancedMesh, n: number, type: FurnitureType, it: Item, idx: number, night: number, t: number): void {
@@ -321,7 +381,16 @@ export class PropsLayer {
       const im = ch as THREE.InstancedMesh;
       im.geometry.dispose();
       (im.material as THREE.Material).dispose();
-      im.dispose();
+      if (im.isInstancedMesh) im.dispose();
     }
+    this.glow.dispose();
   }
+}
+
+/** A tree crown made of a few overlapping lumps (deterministic), about unit radius. */
+function lumpyCrown(kind: number): THREE.BufferGeometry {
+  const lumps: [number, number, number, number][] = kind === 0
+    ? [[0, 0, 0, 0.82], [0.48, -0.12, 0.2, 0.55], [-0.42, 0.05, -0.3, 0.6], [0.05, 0.45, -0.1, 0.55], [-0.15, -0.15, 0.5, 0.5]]
+    : [[0, 0, 0, 0.9], [0.55, 0, -0.2, 0.55], [-0.55, -0.05, 0.15, 0.55], [0.1, 0.25, 0.55, 0.5]];
+  return mergeGeometries(lumps.map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 1).translate(x, y, z)))!;
 }

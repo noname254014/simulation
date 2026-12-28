@@ -102,6 +102,7 @@ export class CityScene {
   private ground: THREE.Mesh;
   private buildingMesh: THREE.Mesh;
   private labelGroup = new THREE.Group();
+  private waterGroup = new THREE.Group();
   private metroGroup = new THREE.Group();
   private tunnelGroup = new THREE.Group();
   private metros: MetroView[] = [];
@@ -192,14 +193,15 @@ export class CityScene {
     for (const a of city.water.areas) {
       const m = new THREE.Mesh(waterAreaGeometry(a.xy), water);
       m.position.y = 0.04;
-      this.scene.add(m);
+      this.waterGroup.add(m);
     }
     for (const l of city.water.lines) {
       if (l.kind === "river" || l.kind === "canal") {
         const m = new THREE.Mesh(ribbonGeometry(l.xy, l.kind === "river" ? 24 : 8, 0.03), water);
-        this.scene.add(m);
+        this.waterGroup.add(m);
       }
     }
+    this.scene.add(this.waterGroup);
 
     this.buildMetro();
     this.buildDynamicMeshes();
@@ -283,12 +285,15 @@ export class CityScene {
     c.height = 72;
     const g = c.getContext("2d");
     if (g) {
-      g.fillStyle = "rgba(10,13,18,0.78)";
+      g.fillStyle = "rgba(46,16,14,0.86)";
       g.fillRect(0, 0, c.width, c.height);
+      g.strokeStyle = "#c9a14a";
+      g.lineWidth = 4;
+      g.strokeRect(2, 2, c.width - 4, c.height - 4);
       g.fillStyle = `#${colour.getHexString()}`;
-      g.fillRect(0, 0, 10, c.height);
-      g.fillStyle = "#f2f5f8";
-      g.font = "600 30px system-ui, sans-serif";
+      g.fillRect(8, 8, 9, c.height - 16);
+      g.fillStyle = "#f3e6c4";
+      g.font = "600 30px 'Be Vietnam Pro', system-ui, sans-serif";
       g.textBaseline = "middle";
       g.fillText(text, 24, 38, 350);
     }
@@ -484,8 +489,27 @@ export class CityScene {
     return this.ground;
   }
 
+  /** Map data of the permanent water (the live layer draws its own, clipped to the model). */
+  get waterData(): CityBundle["water"] {
+    return this.city.water;
+  }
+
+  /** Let the roads, pavement and metro structure receive (and the metro cast) the sun's shadow. */
+  enableShadows(on: boolean): void {
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && (m.material as THREE.Material).type === "MeshLambertMaterial" && m !== this.ground) m.receiveShadow = on;
+    });
+    this.metroGroup.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.castShadow = on;
+    });
+  }
+
   private applyOptions(): void {
     const live = this.liveMode;
+    // in live mode the ground plane and water are replaced by the sand table and the live water layer
+    this.ground.visible = !live || this.opts.xray;
+    this.waterGroup.visible = !live;
     this.buildingMesh.visible = this.opts.buildings && !live;
     for (const m of [this.trainMesh, this.queueMesh, this.barrierMesh, this.beaconMesh]) m.visible = !live;
     if (live) this.rain.visible = false; // in replay mode the rain layer is switched by the replay refresh itself

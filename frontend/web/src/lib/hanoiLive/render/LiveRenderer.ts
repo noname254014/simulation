@@ -4,18 +4,25 @@
  *
  *   LiveBuildings (damage shader) - LiveGround (ground colour + flood surface) - AgentsLayer (cars, motos, buses, people, trains)
  *   PropsLayer (trees, lamps, signs, signals, billboards, debris) - Atmosphere (sky, light, fog, rain, lightning)
+ *   Diorama (sand-table plinth and parchment) - WaterLayer (lake / river)
+ *
+ * Presentation options (`setWaterStyle`, `setQuality`, `setAutoRotate`) only change how the state is drawn.
  *
  * Time stepping: wall time x speed accumulates into fixed 0.5 s engine steps; at most `budgetMs` of wall time is spent stepping per frame (if the
  * machine cannot keep up the surplus simulated time is dropped and `achievedSpeed` reports the real ratio) so the viewer never freezes.
  * Hooks (`beforeStep`, `afterStep`) let the scenario engine and the neural orchestrator act on the engine without the renderer knowing about them.
  */
-import type { CityScene } from "../../hanoiCity/CityScene";
+import type { CameraMode, CityScene } from "../../hanoiCity/CityScene";
+import * as THREE from "three";
 import type { LiveEngine } from "../engine";
 import { AgentsLayer } from "./agentsLayer";
 import { Atmosphere } from "./atmosphere";
+import { Diorama, type MapBounds } from "./diorama";
 import { LiveBuildings } from "./liveBuildings";
 import { LiveGround } from "./liveGround";
 import { PropsLayer } from "./propsLayer";
+import { makeSkyUniforms, type WaterStyle } from "./theme";
+import { WaterLayer } from "./water";
 
 export const STEP_DT = 0.5;
 
@@ -28,6 +35,14 @@ export interface LiveStats {
   drawn: { cars: number; motos: number; buses: number; peds: number; trains: number };
 }
 
+/** Parts of the canvas covered by panels [CSS px]. */
+export interface ViewInsets {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 export class LiveRenderer {
   engine: LiveEngine;
   playing = true;
@@ -38,6 +53,23 @@ export class LiveRenderer {
   afterStep: ((e: LiveEngine) => void)[] = [];
   onStats: ((s: LiveStats) => void) | null = null;
   achievedSpeed = 0;
+  waterStyle: WaterStyle = "real";
+  /** "high": shadows and lamp glow; "low": for weak machines */
+  quality: "high" | "low" = "high";
+  private readonly sky = makeSkyUniforms();
+  private readonly diorama: Diorama;
+  private readonly water: WaterLayer;
+  private intro: { t: number; from: THREE.Vector3; to: THREE.Vector3 } | null = null;
+  private insets: ViewInsets = { left: 0, right: 0, top: 0, bottom: 0 };
+  private viewKey = "";
+  private framedMode: "orbit" | "top" = "orbit";
+  /** Once the user has moved the camera, panel or window changes re-centre the view but no longer move the camera. */
+  private userMoved = false;
+  private readonly bounds: MapBounds;
+  private readonly onUserStart = (): void => {
+    this.intro = null;
+    this.userMoved = true;
+  };
   private readonly cs: CityScene;
   private buildings!: LiveBuildings;
   private ground!: LiveGround;
@@ -58,7 +90,21 @@ export class LiveRenderer {
     this.cs = cs;
     this.engine = engine;
     cs.setLiveMode(true);
-    this.atmo = new Atmosphere(cs);
+    const r = cs.renderer;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.toneMapping = THREE.NeutralToneMapping;
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    cs.sun.castShadow = true;
+    cs.enableShadows(true);
+    this.atmo = new Atmosphere(cs, this.sky);
+    const grid = engine.environment.terrain.grid;
+    const bounds: MapBounds = { x0: grid.x0, y0: grid.y0, x1: grid.x0 + grid.nx * grid.dx, y1: grid.y0 + grid.ny * grid.dx };
+    this.diorama = new Diorama(bounds);
+    this.water = new WaterLayer(cs.waterData, bounds, this.sky);
+    cs.scene.add(this.diorama.group, this.water.group);
+    this.bounds = bounds;
+    this.frameModel();
     this.build();
     cs.liveHook = (dt, now) => this.frame(dt, now);
   }
@@ -67,13 +113,126 @@ export class LiveRenderer {
     const e = this.engine;
     const s = this.cs.scene;
     this.buildings = new LiveBuildings(e.world, e.environment.structures, e.environment.surface);
-    this.ground = new LiveGround(e.environment.terrain, e.environment.flood, e.environment.surface);
+    this.ground = new LiveGround(e.environment.terrain, e.environment.flood, e.environment.surface, this.sky);
     this.agents = new AgentsLayer(e);
     this.props = new PropsLayer(e.environment.vegetation, e.environment.furniture, e.environment.debris, e.signals);
     s.add(this.buildings.mesh, this.buildings.rubble, this.ground.ground, this.ground.flood, this.agents.group, this.props.group);
     this.agents.capture();
     this.buildings.update();
+    this.applyStyle();
     this.dirty = true;
+  }
+
+  /** Default view: the whole sand table, seen from the south; a short fly-in unless the user prefers reduced motion. */
+  private frameModel(): void {
+    const cs = this.cs;
+    const { target, position } = this.framedView("orbit");
+    cs.controls.target.copy(target);
+    cs.camera.position.copy(position);
+    cs.controls.update();
+    cs.controls.autoRotateSpeed = 0.35;
+    cs.controls.addEventListener("start", this.onUserStart);
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const from = this.flyInFrom(target, position);
+      this.intro = { t: 0, from, to: position };
+      cs.camera.position.copy(from);
+    }
+  }
+
+  private flyInFrom(target: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
+    return target.clone().add(new THREE.Vector3(0.02, 1.9, 0.7).multiplyScalar(to.distanceTo(target) / 1.165));
+  }
+
+  /** Camera that shows the whole model inside the part of the screen the control panels leave free. */
+  private framedView(mode: "orbit" | "top"): { target: THREE.Vector3; position: THREE.Vector3 } {
+    const b = this.bounds;
+    const cs = this.cs;
+    const el = cs.renderer.domElement; // may not be sized yet (resize() comes later)
+    const W = el.clientWidth || 1600;
+    const H = el.clientHeight || 1000;
+    const { left, right, top, bottom } = this.insets;
+    const tanV = Math.tan(THREE.MathUtils.degToRad(cs.camera.fov) / 2);
+    const tanH = tanV * (W / H);
+    const ax = Math.max(0.3, (W - left - right) / W);
+    const ay = Math.max(0.3, (H - top - bottom) / H) * 0.94;
+    const target = new THREE.Vector3((b.x0 + b.x1) / 2, 0, -(b.y0 + b.y1) / 2 + (mode === "orbit" ? 60 : 0));
+    const back = (mode === "orbit" ? new THREE.Vector3(0.17, 0.72, 0.9) : new THREE.Vector3(0, 1, 0.001)).normalize();
+    const side = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+    const up = back.clone().cross(side);
+    const m = (b.x1 - b.x0) * 0.02;
+    const v = new THREE.Vector3();
+    let dist = 0;
+    for (const x of [b.x0 - m, b.x1 + m])
+      for (const z of [-b.y1 - m, -b.y0 + m])
+        for (const y of [-40, 80]) {
+          v.set(x, y, z).sub(target);
+          const near = v.dot(back);
+          dist = Math.max(dist, Math.abs(v.dot(side)) / (ax * tanH) + near, Math.abs(v.dot(up)) / (ay * tanV) + near);
+        }
+    // a camera that has to stand farther back must not lose the model in the clear-weather haze
+    this.atmo.viewPull = Math.max(0, dist - (b.x1 - b.x0) * 1.17);
+    return { target, position: target.clone().addScaledVector(back, dist) };
+  }
+
+  /** Screen space the panels cover [CSS px]: the view is centred in what stays free and, until the user moves the camera, sized to fit it. */
+  setInsets(insets: ViewInsets): void {
+    const el = this.cs.renderer.domElement;
+    const key = [el.clientWidth, el.clientHeight, insets.left, insets.right, insets.top, insets.bottom].map(Math.round).join();
+    if (key === this.viewKey) return;
+    this.viewKey = key;
+    this.insets = insets;
+    const W = el.clientWidth;
+    const H = el.clientHeight;
+    if (!W || !H) this.cs.camera.clearViewOffset();
+    else this.cs.camera.setViewOffset(W, H, (insets.right - insets.left) / 2, (insets.bottom - insets.top) / 2, W, H);
+    if (this.userMoved) return;
+    const { target, position } = this.framedView(this.framedMode);
+    this.cs.controls.target.copy(target);
+    if (this.intro) {
+      this.intro.from = this.flyInFrom(target, position);
+      this.intro.to = position;
+    } else this.cs.camera.position.copy(position);
+    this.cs.controls.update();
+  }
+
+  /** Camera buttons of the live view: "orbit" and "top" frame the whole table; "street" and "follow" are the scene's own views. */
+  setView(m: CameraMode): void {
+    this.intro = null;
+    this.cs.setCameraMode(m);
+    this.userMoved = m === "street" || m === "follow";
+    if (m === "street" || m === "follow") return;
+    this.framedMode = m;
+    const { target, position } = this.framedView(m);
+    this.cs.controls.target.copy(target);
+    this.cs.camera.position.copy(position);
+    this.cs.controls.update();
+  }
+
+  setWaterStyle(style: WaterStyle): void {
+    this.waterStyle = style;
+    this.applyStyle();
+  }
+
+  setQuality(q: "high" | "low"): void {
+    this.quality = q;
+    this.cs.sun.castShadow = q === "high";
+    this.cs.renderer.setPixelRatio(q === "high" ? Math.min(window.devicePixelRatio || 1, 2) : 1);
+    this.cs.resize(this.cs.renderer.domElement.clientWidth, this.cs.renderer.domElement.clientHeight);
+  }
+
+  get autoRotate(): boolean {
+    return this.cs.controls.autoRotate;
+  }
+
+  setAutoRotate(on: boolean): void {
+    this.intro = null;
+    if (on) this.userMoved = true;
+    this.cs.controls.autoRotate = on;
+  }
+
+  private applyStyle(): void {
+    this.ground.setStyle(this.waterStyle);
+    this.buildings.setMute(this.waterStyle === "depth" ? 1 : 0);
   }
 
   private disposeLayers(): void {
@@ -123,12 +282,19 @@ export class LiveRenderer {
       void steps;
     }
     const w = e.environment.weather;
-    this.atmo.update({ hour: e.hour(), storm: w.storm, fog: w.fog, rainMmH: w.rainMmH, windU: w.windU, windV: w.windV, heatC: w.heatC }, dtw);
-    const night = this.atmo.night;
     const power = e.scn.power;
+    this.atmo.update({ hour: e.hour(), storm: w.storm, fog: w.fog, rainMmH: w.rainMmH, windU: w.windU, windV: w.windV, heatC: w.heatC, power }, dtw);
+    const night = this.atmo.night;
+    if (this.intro) {
+      this.intro.t = Math.min(1, this.intro.t + dtWall / 2.8);
+      const k = 1 - (1 - this.intro.t) ** 3;
+      this.cs.camera.position.lerpVectors(this.intro.from, this.intro.to, k);
+      this.cs.camera.lookAt(this.cs.controls.target);
+      if (this.intro.t >= 1) this.intro = null;
+    }
+    this.props.setViewDistance(this.cs.camera.position.distanceTo(this.cs.controls.target));
     this.buildings.setNight(night * (0.15 + 0.85 * power)); // blackout: building lights go out (a few stay lit: generators / candles)
     this.props.lampPower = this.lampPower * power;
-    this.ground.setLight(0.3 + 0.7 * this.atmo.day * (1 - 0.5 * w.storm));
     this.sinceB += dtw;
     this.sinceG += dtw;
     if (this.sinceB > 1 && this.dirty) {
@@ -163,8 +329,14 @@ export class LiveRenderer {
 
   dispose(): void {
     this.cs.liveHook = null;
+    this.cs.controls.removeEventListener("start", this.onUserStart);
+    this.cs.camera.clearViewOffset();
     this.cs.setLiveMode(false);
     this.disposeLayers();
+    this.cs.scene.remove(this.diorama.group, this.water.group);
+    this.diorama.dispose();
+    this.water.dispose();
+    this.cs.enableShadows(false);
     this.atmo.dispose();
     void this.lastNowMs;
   }

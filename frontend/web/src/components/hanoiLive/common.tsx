@@ -29,7 +29,7 @@ export function fmtDur(s: number): string {
 }
 
 /** Tiny inline line chart (SVG polyline) of the last values of a series. */
-export function Spark({ values, color = "#22d3ee", min, max, height = 26, label }: { values: number[]; color?: string; min?: number; max?: number; height?: number; label: string }) {
+export function Spark({ values, color = "#d4af5a", min, max, height = 26, label }: { values: number[]; color?: string; min?: number; max?: number; height?: number; label: string }) {
   const W = 120;
   if (values.length < 2) return <svg className="hl-spark" width={W} height={height} role="img" aria-label={`${label}: chưa có dữ liệu`} />;
   const lo = min ?? Math.min(...values);

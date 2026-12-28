@@ -8,6 +8,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
+    "@fontsource/be-vietnam-pro": "^6.0.1",
+    "@fontsource/eb-garamond": "^6.0.1",
+    "@fontsource/grenze-gotisch": "^6.0.1",
+    "@fontsource/jetbrains-mono": "^6.0.1",
     "@reduxjs/toolkit": "2.16.0",
     "animejs": "^4.5.0",
     "react": "19.3.1",
