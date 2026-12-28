@@ -133,6 +133,25 @@ await test("blackout: signals dark, pumps off, lamps off during; everything rest
   assert.equal(r.state, "finished");
 });
 
+await test("world params: pumps have their own capacity in m3/s; live edits of drains, infiltration and pumps reach the flood solver", () => {
+  const e = mkEngine(100);
+  const f = e.environment.flood;
+  assert.equal(f.pumpQ, DEFAULT_PARAMS.world.pumpM3s, "default pump capacity [m3/s]");
+  e.params.world.drainMmH = 100; // the storm-drain figure [mm/h] must not change the pumps
+  e.params.world.infiltrationMmH = 3;
+  e.params.world.pumpM3s = 25;
+  e.step(0.5);
+  assert.deepEqual([f.drainMmH, f.infiltrationMmH, f.pumpQ], [100, 3, 25]);
+  // a blackout switches the pumps off and they come back with the capacity set before the run
+  const r = new ScenarioRunner(e);
+  r.start(scn([{ type: "blackout", t0: 10, t1: 40, fraction: 1, upsS: 20 }], 80));
+  let mid = -1;
+  run(e, r, 80, (t) => {
+    if (Math.abs(t - 30) < 0.01) mid = f.pumpQ;
+  });
+  assert.deepEqual([mid, f.pumpQ], [0, 25]);
+});
+
 await test("closure: links closed / slowed during, reopened after; accident obstacles appear and are cleared", () => {
   const e = mkEngine(300);
   const r = new ScenarioRunner(e);

@@ -7,6 +7,7 @@
  *   4-6  volume conservation: wetting / drying, exchange with the river stage, point inflows
  *   7    analytic linear seiche: observed order of convergence
  *   8    agreement with the independently written Python reference solver (fixture from tools/make_flood_reference.py)
+ *   9    pumping stations remove capacity [m3/s] x time, and only the water above 5 cm
  *
  * These are code verification checks.  They say nothing about how well the model represents real flooding in Hanoi (no validation data).
  */
@@ -191,6 +192,22 @@ for (const dt of [0.5, 100]) {
   const rmse = Math.sqrt(sq / t.grid.n);
   const maxRef = Math.max(...ref.depth_m);
   check("8 agrees with the Python reference solver", rmse < 0.002 && worst < 0.01, `mound on still water over uneven ground, ${ref.t_end_s} s: RMSE ${(rmse * 1000).toFixed(2)} mm, max ${(worst * 1000).toFixed(1)} mm (peak depth ${maxRef.toFixed(2)} m), volume drift ${(Math.abs(volume(t, f) - v0) / v0).toExponential(1)}`);
+}
+
+// ------------------------------------------------------------------------------------------------ 9 pumping stations
+{
+  const pumped = (depth: number, q: number, seconds: number): { removed: number; counted: number; min: number } => {
+    const { t, f } = basin(10, 10, 20, () => 0);
+    f.h.fill(depth);
+    f.pumpQ = q;
+    const v0 = volume(t, f);
+    f.step(seconds, 0);
+    return { removed: v0 - volume(t, f), counted: f.stats.drainedVolM3, min: Math.min(...f.h) };
+  };
+  const deep = pumped(1, 5, 100); // 38 000 m3 stand above 5 cm, the pumps move 5 m3/s for 100 s
+  check("9 pumps move capacity x time", Math.abs(deep.removed - 500) < 1e-6 && Math.abs(deep.counted - 500) < 1e-6, `removed ${deep.removed.toFixed(6)} m3, counted ${deep.counted.toFixed(6)} m3, expected 500`);
+  const shallow = pumped(0.07, 20, 100); // only 800 m3 stand above 5 cm
+  check("9 pumps leave the last 5 cm", Math.abs(shallow.removed - 800) < 1e-6 && Math.abs(shallow.min - 0.05) < 1e-12, `removed ${shallow.removed.toFixed(6)} m3, lowest depth ${shallow.min.toFixed(6)} m`);
 }
 
 console.log(failures === 0 ? "all flood numerics checks passed" : `${failures} check(s) FAILED`);

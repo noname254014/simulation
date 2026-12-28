@@ -70,7 +70,6 @@ export class ScenarioRunner {
   onFinish: (r: ScenarioResult, aborted: boolean) => void = () => undefined;
   private readonly e: LiveEngine;
   private readonly k: Contribution;
-  private readonly basePump: number;
   private active: Active[] = [];
   private before: Snap | null = null;
   private sinceSample = 0;
@@ -81,7 +80,6 @@ export class ScenarioRunner {
   constructor(engine: LiveEngine) {
     this.e = engine;
     this.k = makeContribution(engine.world.links.length, engine.world.nodes.length, engine.world.metro.length);
-    this.basePump = engine.environment.flood.pumpQ;
     this.ctx = { e: engine, rng: new Rng(1), t: 0, log: (m) => this.addLog(m) };
   }
 
@@ -192,7 +190,8 @@ export class ScenarioRunner {
     w.fog = Math.min(1, k.fog);
     w.heatC = k.heat;
     e.environment.flood.overflowQ = k.overflowQ;
-    e.environment.flood.pumpQ = k.pumpsOn ? this.basePump : 0;
+    e.environment.pumpsOn = k.pumpsOn;
+    e.environment.applyParams();
     const s = e.scn;
     s.demandMult = k.demandMult;
     s.metroUtil = k.metroUtil;

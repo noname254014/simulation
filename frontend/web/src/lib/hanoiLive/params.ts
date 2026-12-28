@@ -43,6 +43,7 @@ export interface Params {
   world: {
     drainMmH: number; // storm drain capacity per cell, mm/h
     infiltrationMmH: number; // soil infiltration when dry, mm/h
+    pumpM3s: number; // total capacity of the pumping stations, m3/s
     buildingResilience: number; // multiplies fragility medians of buildings
     treeResilience: number; // multiplies the critical wind speed of trees
     cleanupCrews: number; // crews removing debris / fallen trees after an event
@@ -59,7 +60,7 @@ export const DEFAULT_PARAMS: Params = {
   transit: { metroHeadwayS: 300, metroDwellS: 25, metroSpeedKmh: 60, metroCapacity: 900 },
   signals: { cycleScale: 1, adaptive: 1 },
   props: { treeDensity: 4, signDensity: 3, binDensity: 2, litterCount: 700, lampSpacingM: 32, billboardShare: 0.15, shopSignShare: 0.5 },
-  world: { drainMmH: 40, infiltrationMmH: 10, buildingResilience: 1, treeResilience: 1, cleanupCrews: 10 },
+  world: { drainMmH: 40, infiltrationMmH: 10, pumpM3s: 16, buildingResilience: 1, treeResilience: 1, cleanupCrews: 10 },
   nn: { enabled: 1, controlPeriodS: 15 },
 };
 
@@ -109,6 +110,7 @@ export const PARAM_SPECS: ParamSpec[] = [
   { path: "props.billboardShare", label: "Tỉ lệ nhà có biển quảng cáo", group: "Vật thể phố", min: 0, max: 1, step: 0.05, applies: "rebuild" },
   { path: "props.shopSignShare", label: "Tỉ lệ nhà có biển hiệu cửa hàng", group: "Vật thể phố", min: 0, max: 1, step: 0.05, applies: "rebuild" },
   { path: "world.drainMmH", label: "Năng lực thoát nước (cống)", group: "Đất & công trình", min: 10, max: 120, step: 5, unit: "mm/h", applies: "live" },
+  { path: "world.pumpM3s", label: "Công suất trạm bơm (tổng)", group: "Đất & công trình", min: 0, max: 60, step: 1, unit: "m³/s", applies: "live", help: "Giả định, chưa hiệu chỉnh theo trạm bơm thật. Bơm chỉ rút phần nước sâu hơn 5 cm." },
   { path: "world.infiltrationMmH", label: "Khả năng thấm của đất (khô)", group: "Đất & công trình", min: 0, max: 50, step: 1, unit: "mm/h", applies: "live" },
   { path: "world.buildingResilience", label: "Độ bền công trình (hệ số)", group: "Đất & công trình", min: 0.5, max: 1.5, step: 0.05, applies: "rebuild" },
   { path: "world.treeResilience", label: "Độ bám rễ của cây (hệ số)", group: "Đất & công trình", min: 0.6, max: 1.4, step: 0.05, applies: "rebuild" },
