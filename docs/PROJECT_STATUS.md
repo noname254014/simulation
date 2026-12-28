@@ -1,7 +1,7 @@
 # PROJECT_STATUS — trạng thái dự án (HUSIP / Hanoi City OS)
 
 > Đọc file này đầu mỗi phiên. Cập nhật trước khi kết thúc phiên. Chỉ ghi "đã làm" khi đã chạy kiểm tra và xem kết quả.
-> Cập nhật: **2026-12-29** (phiên: làm lại giao diện web và bản đồ 3D).
+> Cập nhật: **2026-12-29** (giao diện web và bản đồ 3D; sửa công suất bơm, issue #1).
 
 ## 1. Nhánh và commit
 
@@ -14,6 +14,7 @@
   - `eced257` cảnh đêm nhìn từ xa rõ hơn
 - Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main`, `fix/flood-numerics`, `feat/web-sa-ban` đã nằm trong lịch sử `main` (chưa xóa).
 - Muốn bỏ đợt giao diện web: `git revert -m 1 c8f09a7`.
+- `fix/pump-units`, tách từ `main`: commit `ccfb2f0` + commit tài liệu này, **chưa gộp, chờ chủ kho duyệt**.
 
 ## 2. Việc đã làm (28–29/12): giao diện web và bản đồ 3D
 
@@ -48,7 +49,7 @@
 | `npm run typecheck`, `npm run build` (`@hcos/web`) | đạt (cảnh báo sẵn có: một chunk > 500 kB) |
 | `node tools/ui_smoke.cjs` (trang `live.html`, Chromium headless) | 10/10 đạt, không có lỗi console của ứng dụng |
 | `tsx tools/flood_numerics_test.ts` | 12/12 đạt |
-| `tsx tools/scn_test.ts` / `nn_test.ts` / `ai_test.ts` | 12/12, 8/8, 10/10 đạt |
+| `tsx tools/scn_test.ts` / `nn_test.ts` / `ai_test.ts` | 12/12, 8/8, 10/10 đạt (đợt giao diện; số mới ở mục 9) |
 | `tsx tools/env_test.ts`, `tools/storm_test.ts` | chạy xong, mã thoát 0 (in số liệu, không có ngưỡng) |
 | Xem ảnh chụp: đăng nhập, trang chủ ngày/đêm/điện thoại, phân tích, phát lại, sa bàn sống (trong app, toàn màn hình, điện thoại), ngày/đêm/ngập | đã xem; lỗi thấy được đã sửa |
 | `pytest` trong `simulation-core` | **không chạy lại** (không sửa mã Python; lần gần nhất 27/12: 1812 đạt) |
@@ -61,7 +62,7 @@
 
 ## 7. Lỗi và hạn chế còn tồn tại
 
-1. **Sai đơn vị:** `environment.ts` đặt `pumpQ = drainMmH × 0,4`, lấy mm/h rồi dùng như m³/s (#1).
+1. ~~Công suất bơm sai đơn vị (#1)~~: đã sửa trên `fix/pump-units`, chưa gộp (mục 9).
 2. **Hai bộ giải lệch nhau ở mặt trước ướt–khô** (#3): ca vỡ đập xuống đất khô, 120 s, TS bước 0,5 s so với Python `cfl=0.25` lệch RMSE 4,9 mm, lớn nhất 16 mm; so với Python `cfl=0.7` lệch tới 54 mm, phần lớn do bước thời gian.
 3. **Chưa đo hiệu năng trên card đồ họa thật.** Chromium headless dựng bằng phần mềm đạt khoảng 10 khung hình/giây; có nút "Đồ họa nhẹ".
 4. Cảnh 3D của trang phát lại chưa theo phong cách mới.
@@ -76,9 +77,15 @@
 
 - Không có việc dang dở trong đợt giao diện web. Việc tiếp theo ở mục 9.
 
-## 9. Ba việc ưu tiên tiếp theo
+## 9. Việc mới nhất và ba việc ưu tiên tiếp theo
 
-1. (#1) Sửa đơn vị công suất bơm: tham số riêng tính bằng m³/s (giữ mặc định 16 m³/s để hành vi không đổi), ghi nguồn/nhãn, thêm test thể tích bơm.
+**Đã làm (29/12, nhánh `fix/pump-units`, #1):**
+- Công suất bơm là tham số riêng `world.pumpM3s` (m³/s, mặc định 16 nên hành vi mặc định không đổi; giả định, chưa khảo sát), có thanh trượt 0–60.
+- Sửa thêm: hai thanh trượt "thoát nước (cống)" và "thấm đất" ghi là áp dụng ngay nhưng chỉ có tác dụng khi dựng lại thành phố.
+- Kiểm thử: `scn_test` 13/13 (ca mới trượt trên mã cũ), `flood_numerics_test` 14/14 (thêm 2 ca thể tích bơm), `nn_test` 8/8, `ai_test` 10/10, `env_test`/`storm_test` chạy xong, typecheck, build, `ui_smoke` 10/10.
+
+**Tiếp theo:**
+1. Chủ kho duyệt rồi gộp `fix/pump-units`.
 2. (#2) CI tối thiểu trong `.github/workflows/`: `npm ci`, typecheck, build, `flood_numerics_test.ts`, các test headless, `pytest`.
 3. (#3) Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
 
