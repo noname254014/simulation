@@ -169,7 +169,7 @@ export class Atmosphere {
     const power = inp.power;
     cs.hemi.color.set("#cfe2ff").lerp(this.tmp.set("#e7cfc4"), dusk * 0.6).lerp(this.tmp.set("#4d5f9c"), this.night);
     cs.hemi.groundColor.set("#8a7a5c").lerp(this.tmp.set("#10131f").lerp(new THREE.Color("#7a4c22"), power * 0.85), this.night);
-    cs.hemi.intensity = (0.55 + 0.85 * this.day) * (1 - 0.35 * storm) + this.flash * 1.4;
+    cs.hemi.intensity = (0.78 + 0.62 * this.day) * (1 - 0.35 * storm) + this.flash * 1.4;
 
     cs.bg.copy(this.horizon);
     const fog = cs.scene.fog as THREE.Fog | null;

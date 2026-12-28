@@ -121,7 +121,7 @@ vec3 emitWin = vec3(0.0);
       float coarse = 1.0 - smoothstep(0.35, 1.0, max(fwidth(big.x), fwidth(big.y)));
       vec2 bc = floor(big);
       float litBig = step(h21(bc + vec2(bid * 2.11, bid * 0.73)), 0.26) * step(0.12, fract(big.x)) * step(fract(big.x), 0.88) * step(0.2, fract(big.y)) * step(fract(big.y), 0.8);
-      vec3 far = mix(vec3(1.0, 0.68, 0.36) * 0.09, vec3(1.0, 0.74, 0.42) * litBig * 0.8, coarse) * (1.0 - dmgW);
+      vec3 far = mix(vec3(1.0, 0.68, 0.36) * 0.17, vec3(1.0, 0.74, 0.42) * litBig * 1.45, coarse) * (1.0 - dmgW);
       emitWin = mix(far, lamp * lit * inWin * (0.6 + 0.8 * h21(cell + 9.0)), detail) * uNight;
     }
     // ---- flood: brown tide line at the recorded peak depth, mud near the ground

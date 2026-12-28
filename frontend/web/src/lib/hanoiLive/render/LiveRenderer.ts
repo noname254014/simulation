@@ -292,6 +292,7 @@ export class LiveRenderer {
       this.cs.camera.lookAt(this.cs.controls.target);
       if (this.intro.t >= 1) this.intro = null;
     }
+    this.props.setViewDistance(this.cs.camera.position.distanceTo(this.cs.controls.target));
     this.buildings.setNight(night * (0.15 + 0.85 * power)); // blackout: building lights go out (a few stay lit: generators / candles)
     this.props.lampPower = this.lampPower * power;
     this.sinceB += dtw;

@@ -300,6 +300,11 @@ export class PropsLayer {
     this.pools!.setColorAt(i, this.c.setRGB(0.75 * k, 0.48 * k, 0.2 * k));
   }
 
+  /** Lamp halos keep a visible size when the whole table is seen from far away. */
+  setViewDistance(d: number): void {
+    if (this.halos) (this.halos.material as THREE.PointsMaterial).size = 8 * Math.min(2.2, Math.max(1, d / 1400));
+  }
+
   private finishLights(): void {
     if (!this.pools || !this.halos) return;
     const on = this.night > 0.02;
