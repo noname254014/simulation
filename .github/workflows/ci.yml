@@ -1,0 +1,57 @@
+name: CI
+
+# Type check, build and the headless test tools for the web app and API, and pytest for the Python engine.
+# Versions follow production: Node 24 and Debian bookworm's Python 3.11 (see Dockerfile).
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web and API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Flood solver numerics
+        working-directory: frontend/web
+        run: npx tsx tools/flood_numerics_test.ts
+      - name: Scenario, environment, storm, neural-net and AI tests
+        working-directory: frontend/web
+        run: |
+          npx tsx tools/scn_test.ts
+          npx tsx tools/env_test.ts
+          npx tsx tools/storm_test.ts
+          npx tsx tools/nn_test.ts
+          npx tsx tools/ai_test.ts
+
+  python:
+    name: Python engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: simulation-core/requirements.txt
+      - run: pip install -r simulation-core/requirements.txt pytest
+      - name: pytest
+        working-directory: simulation-core
+        run: python -m pytest -q -p no:cacheprovider
