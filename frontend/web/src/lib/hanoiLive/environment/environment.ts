@@ -49,6 +49,9 @@ export class Environment {
   private slow = 1;
   private readonly world: World;
   private readonly traffic: Traffic;
+  private readonly params: Params;
+  /** Pumping stations running (a blackout scenario switches them off). */
+  pumpsOn = true;
 
   constructor(world: World, params: Params, rng: Rng, signals: Signals, traffic: Traffic) {
     this.world = world;
@@ -56,9 +59,8 @@ export class Environment {
     this.terrain = buildTerrain(world, rng);
     this.weather = new Weather(rng);
     this.flood = new Flood(this.terrain);
-    this.flood.drainMmH = params.world.drainMmH;
-    this.flood.infiltrationMmH = params.world.infiltrationMmH;
-    this.flood.pumpQ = params.world.drainMmH * 0.4; // label U: pumping stations ~ 40 % of the storm-drain capacity figure, in m3/s
+    this.params = params;
+    this.applyParams();
     this.debris = new Debris(world, params, this.terrain, rng);
     this.structures = new Structures(world, params, rng, this.terrain.grid, this.debris);
     this.vegetation = new Vegetation(world, params, rng, this.terrain, this.debris, traffic);
@@ -66,7 +68,19 @@ export class Environment {
     this.surface = new Surface(world, this.terrain, params);
   }
 
+  /**
+   * Copy the world parameters that may be edited while the city runs into the flood solver.  Pump capacity is its own
+   * figure [m3/s] (label U: assumed, not surveyed); it is not derived from the storm-drain figure, which is a depth rate [mm/h].
+   */
+  applyParams(): void {
+    const p = this.params.world;
+    this.flood.drainMmH = p.drainMmH;
+    this.flood.infiltrationMmH = p.infiltrationMmH;
+    this.flood.pumpQ = this.pumpsOn ? p.pumpM3s : 0;
+  }
+
   step(dt: number, t: number): void {
+    this.applyParams();
     const w = this.weather;
     w.step(dt);
     this.flood.step(dt, w.rainMmH);
