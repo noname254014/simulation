@@ -14,7 +14,7 @@
   - `eced257` cảnh đêm nhìn từ xa rõ hơn
 - Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main`, `fix/flood-numerics`, `feat/web-sa-ban` đã nằm trong lịch sử `main` (chưa xóa).
 - Muốn bỏ đợt giao diện web: `git revert -m 1 c8f09a7`.
-- `fix/pump-units`, tách từ `main`: commit `ccfb2f0` + commit tài liệu này, **chưa gộp, chờ chủ kho duyệt**.
+- `fix/pump-units` (commit `ccfb2f0`) đã gộp vào `main` ngày 29/12 bằng `b37fba0` (chủ kho trả lời "Tiếp" khi được hỏi). Muốn bỏ: `git revert -m 1 b37fba0`.
 
 ## 2. Việc đã làm (28–29/12): giao diện web và bản đồ 3D
 
@@ -62,7 +62,7 @@
 
 ## 7. Lỗi và hạn chế còn tồn tại
 
-1. ~~Công suất bơm sai đơn vị (#1)~~: đã sửa trên `fix/pump-units`, chưa gộp (mục 9).
+1. ~~Công suất bơm sai đơn vị (#1)~~: đã sửa và gộp ngày 29/12.
 2. **Hai bộ giải lệch nhau ở mặt trước ướt–khô** (#3): ca vỡ đập xuống đất khô, 120 s, TS bước 0,5 s so với Python `cfl=0.25` lệch RMSE 4,9 mm, lớn nhất 16 mm; so với Python `cfl=0.7` lệch tới 54 mm, phần lớn do bước thời gian.
 3. **Chưa đo hiệu năng trên card đồ họa thật.** Chromium headless dựng bằng phần mềm đạt khoảng 10 khung hình/giây; có nút "Đồ họa nhẹ".
 4. Cảnh 3D của trang phát lại chưa theo phong cách mới.
@@ -79,15 +79,14 @@
 
 ## 9. Việc mới nhất và ba việc ưu tiên tiếp theo
 
-**Đã làm (29/12, nhánh `fix/pump-units`, #1):**
+**Đã làm (29/12, #1, đã gộp vào `main`):**
 - Công suất bơm là tham số riêng `world.pumpM3s` (m³/s, mặc định 16 nên hành vi mặc định không đổi; giả định, chưa khảo sát), có thanh trượt 0–60.
 - Sửa thêm: hai thanh trượt "thoát nước (cống)" và "thấm đất" ghi là áp dụng ngay nhưng chỉ có tác dụng khi dựng lại thành phố.
 - Kiểm thử: `scn_test` 13/13 (ca mới trượt trên mã cũ), `flood_numerics_test` 14/14 (thêm 2 ca thể tích bơm), `nn_test` 8/8, `ai_test` 10/10, `env_test`/`storm_test` chạy xong, typecheck, build, `ui_smoke` 10/10.
 
 **Tiếp theo:**
-1. Chủ kho duyệt rồi gộp `fix/pump-units`.
-2. (#2) CI tối thiểu trong `.github/workflows/`: `npm ci`, typecheck, build, `flood_numerics_test.ts`, các test headless, `pytest`.
-3. (#3) Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
+1. (#2) CI tối thiểu trong `.github/workflows/`: `npm ci`, typecheck, build, `flood_numerics_test.ts`, các test headless, `pytest`.
+2. (#3) Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
 
 ## 10. Đợt 27/12: độ tin cậy số học của bộ giải ngập (`environment/flood.ts`)
 
