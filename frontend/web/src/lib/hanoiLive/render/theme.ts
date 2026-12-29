@@ -17,6 +17,14 @@ export const DEPTH_CLASSES = [
   { upTo: Infinity, colour: "#440154", label: "trên 100 cm" },
 ] as const;
 
+/** Share of ensemble members in which a cell floods: one warm hue, brighter = more often (an ordinal ramp on the dimmed map). */
+export const PROB_CLASSES = [
+  { upTo: 0.25, colour: "#9c4a24", label: "tới 25 %" },
+  { upTo: 0.5, colour: "#cc6a33", label: "26–50 %" },
+  { upTo: 0.75, colour: "#ef9a5c", label: "51–75 %" },
+  { upTo: 1, colour: "#ffd2ad", label: "trên 75 %" },
+] as const;
+
 /** `flood` = muddy water as it might look; `depth` = water coloured by depth class over a muted base map. */
 export type WaterStyle = "real" | "depth";
 

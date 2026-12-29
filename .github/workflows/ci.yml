@@ -28,9 +28,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      - name: Flood solver numerics
+      - name: Flood solver numerics and ensemble
         working-directory: frontend/web
-        run: npx tsx tools/flood_numerics_test.ts
+        run: |
+          npx tsx tools/flood_numerics_test.ts
+          npx tsx tools/ensemble_test.ts
       - name: Scenario, environment, storm, neural-net and AI tests
         working-directory: frontend/web
         run: |

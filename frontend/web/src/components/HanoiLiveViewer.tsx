@@ -4,10 +4,12 @@ import "../hanoiLive.css";
 import type { CityBundle } from "../lib/hanoiCity/types";
 import { LiveApp } from "../lib/hanoiLive/app/LiveApp";
 import type { ViewInsets } from "../lib/hanoiLive/render/LiveRenderer";
-import { DEPTH_CLASSES } from "../lib/hanoiLive/render/theme";
+import { THRESHOLDS_M } from "../lib/hanoiLive/ensemble/aggregate";
+import { DEPTH_CLASSES, PROB_CLASSES } from "../lib/hanoiLive/render/theme";
 import { AiTab } from "./hanoiLive/AiTab";
 import { CityTab } from "./hanoiLive/CityTab";
 import { fmtClock, fmtDur, useTick } from "./hanoiLive/common";
+import { EnsembleTab } from "./hanoiLive/EnsembleTab";
 import { MonitorPanel } from "./hanoiLive/MonitorPanel";
 import { ParamsTab } from "./hanoiLive/ParamsTab";
 import { ResultTab } from "./hanoiLive/ResultTab";
@@ -18,11 +20,12 @@ import { ScenarioTab } from "./hanoiLive/ScenarioTab";
  * The component is a thin view over `LiveApp` (lib/hanoiLive/app/LiveApp.ts): it owns no simulation state.
  */
 
-type Tab = "city" | "params" | "scenario" | "ai" | "result" | "monitor";
+type Tab = "city" | "params" | "scenario" | "ensemble" | "ai" | "result" | "monitor";
 const TABS: { id: Tab; label: string; narrow?: boolean }[] = [
   { id: "city", label: "Thành phố" },
   { id: "params", label: "Thông số" },
   { id: "scenario", label: "Kịch bản" },
+  { id: "ensemble", label: "Xác suất" },
   { id: "ai", label: "AI & NN" },
   { id: "result", label: "Kết quả" },
   { id: "monitor", label: "Giám sát", narrow: true },
@@ -140,7 +143,22 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
         </div>
       )}
 
-      {app && app.renderer.waterStyle === "depth" && (
+      {app && app.renderer.showingAnalysis && app.ensemble && (
+        <div className="hc-panel hl-legend" role="note" aria-label="Chú giải bản đồ xác suất">
+          <b>Tỉ lệ kịch bản bị ngập từ {Math.round(THRESHOLDS_M[app.ensembleThreshold] * 100)} cm</b>
+          {PROB_CLASSES.map((c) => (
+            <span key={c.label}>
+              <i style={{ background: c.colour }} />
+              {c.label}
+            </span>
+          ))}
+          <small>
+            {app.ensemble.aggregate.members} kịch bản giả định trên thành phố tổng hợp, chưa hiệu chỉnh: không phải xác suất thực tế, không phải dự báo. Đang ẩn nước, xe và vật thể của thành phố đang chạy.
+          </small>
+        </div>
+      )}
+
+      {app && !app.renderer.showingAnalysis && app.renderer.waterStyle === "depth" && (
         <div className="hc-panel hl-legend" role="note" aria-label="Chú giải độ sâu nước">
           <b>Độ sâu nước trên mặt đất</b>
           {DEPTH_CLASSES.map((c) => (
@@ -168,6 +186,7 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
             {tab === "city" && <CityTab app={app} />}
             {tab === "params" && <ParamsTab app={app} />}
             {tab === "scenario" && <ScenarioTab app={app} />}
+            {tab === "ensemble" && <EnsembleTab app={app} />}
             {tab === "ai" && <AiTab app={app} />}
             {tab === "result" && <ResultTab app={app} />}
             {tab === "monitor" && <MonitorPanel app={app} />}

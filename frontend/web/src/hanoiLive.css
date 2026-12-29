@@ -71,3 +71,24 @@
 .hl-legend small { flex-basis: 100%; text-align: center; color: var(--mist); font-size: 10.5px; }
 .hl-provenance { pointer-events: auto; font-size: 11px; font-weight: 500; color: #f2c48f; border-left: 1px solid rgb(184 146 58 / 45%); padding-left: 10px; white-space: nowrap; }
 @media (max-width: 640px) { .hl-provenance { display: none; } .hl-legend { bottom: 56px; gap: 3px 8px; padding: 8px 14px; } }
+.hl-hero { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 2px; }
+.hl-hero b { font-family: "EB Garamond", serif; font-size: 34px; line-height: 1; color: var(--gilt-bright); font-weight: 600; }
+.hl-hero > span { font-size: 11.5px; color: var(--mist); }
+.hl-spread { display: block; width: 100%; height: auto; margin: 4px 0 6px; overflow: visible; }
+.hl-spread text { fill: var(--mist-dim); font-size: 9px; }
+.hl-spread .hl-medlabel { fill: var(--gilt-bright); }
+.hl-spread .hl-axis { stroke: rgb(184 146 58 / 40%); stroke-width: 1; }
+.hl-spread .hl-median { stroke: var(--gilt-bright); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.hl-spread circle { fill: #ef9a5c; }
+.hl-spread circle.hl-hit { fill: transparent; }
+.hl-spread .hl-dot:hover circle:not(.hl-hit) { fill: #ffd2ad; }
+.hl-drivers { list-style: none; margin: 0; padding: 0; font-size: 11.5px; }
+.hl-drivers li { display: grid; grid-template-columns: 96px 1fr 42px; gap: 8px; align-items: center; padding: 2px 0; }
+.hl-drivers i { position: relative; height: 7px; background: linear-gradient(90deg, transparent calc(50% - 0.5px), rgb(239 227 198 / 45%) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)), rgb(239 227 198 / 6%); border-radius: 3px; }
+.hl-drivers b { position: absolute; top: 0; bottom: 0; background: var(--gilt-bright); border-radius: 3px; }
+.hl-drivers em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.hl-drivers li.hl-weak span, .hl-drivers li.hl-weak em { color: var(--mist-dim); }
+.hl-drivers li.hl-weak b { background: rgb(154 166 173 / 45%); }
+.hl-assume { margin-top: 12px; font-size: 11.5px; color: var(--mist); }
+.hl-assume summary { cursor: pointer; color: var(--parchment); }
+.hl-assume ul { margin: 6px 0; padding-left: 16px; line-height: 1.5; }

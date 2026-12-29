@@ -45,6 +45,8 @@ export class Atmosphere {
   private readonly sky = new SkyDome();
   private readonly uniforms: SkyUniforms;
   private readonly rain: THREE.LineSegments;
+  /** off in views that show a computed map rather than the weather of the city */
+  showRain = true;
   private readonly uni: { uTime: { value: number }; uCenter: { value: THREE.Vector3 }; uHalf: { value: number }; uVel: { value: THREE.Vector3 }; uLen: { value: number }; uAlpha: { value: number } };
   private readonly zenith = new THREE.Color();
   private readonly horizon = new THREE.Color();
@@ -189,7 +191,7 @@ export class Atmosphere {
 
     // rain
     const r = inp.rainMmH;
-    if (r > 0.25) {
+    if (r > 0.25 && this.showRain) {
       this.rain.visible = true;
       const h = Math.min(650, Math.max(90, dist * 0.55));
       this.uni.uHalf.value = h;

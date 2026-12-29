@@ -291,6 +291,20 @@ export class LiveBuildings {
     this.uniforms.uNight.value = n;
   }
 
+  /** Analysis view: the city turns to faint glass (the caller draws outlines) so the map on the ground can be read. */
+  setGhost(on: boolean): void {
+    const m = this.mesh.material as THREE.MeshLambertMaterial;
+    if (m.transparent !== on) {
+      m.transparent = on;
+      m.opacity = on ? 0.1 : 1;
+      m.depthWrite = !on;
+      m.needsUpdate = true;
+    }
+    this.mesh.renderOrder = on ? 6 : 0;
+    this.mesh.castShadow = !on;
+    this.rubble.visible = !on;
+  }
+
   /** 0..1: desaturate (data view of the flood). */
   setMute(m: number): void {
     this.uniforms.uMute.value = m;

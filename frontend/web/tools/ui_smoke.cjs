@@ -23,8 +23,8 @@ const ok = (name) => log(`ok  ${++n}. ${name}`);
   const tab = (re) => page.getByRole("tab", { name: re });
 
   // 1. tabs
-  for (const t of [/^Thành phố/, /^Thông số/, /^Kịch bản/, /^AI & NN/, /^Kết quả/]) assert.ok(await tab(t).count() >= 1, `tab ${t}`);
-  ok("5 tab chính hiển thị");
+  for (const t of [/^Thành phố/, /^Thông số/, /^Kịch bản/, /^Xác suất/, /^AI & NN/, /^Kết quả/]) assert.ok(await tab(t).count() >= 1, `tab ${t}`);
+  ok("6 tab chính hiển thị");
 
   // 2. calm city runs and the monitor fills
   const calm = await page.evaluate(() => {
@@ -131,6 +131,18 @@ const ok = (name) => log(`ok  ${++n}. ${name}`);
   await tab(/^Thành phố/).click();
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${OUT}/ui_aftermath.png` });
+
+  // 7. flood ensemble: a run starts in workers, reports progress, can be cancelled; leaving nothing on the map
+  await tab(/^Xác suất/).click();
+  await page.getByRole("button", { name: "8 kịch bản" }).click();
+  await page.getByRole("button", { name: /Chạy tổ hợp/ }).click();
+  await page.waitForSelector('[role="progressbar"]', { timeout: 20000 });
+  await page.waitForFunction(() => window.__liveApp.ensemble.progress > 0, null, { timeout: 120000, polling: 500 });
+  await page.getByRole("button", { name: "Hủy" }).click();
+  const ens = await page.evaluate(() => ({ status: window.__liveApp.ensemble.status, map: window.__liveApp.renderer.showingAnalysis }));
+  assert.equal(ens.status, "cancelled");
+  assert.equal(ens.map, false);
+  ok("tổ hợp xác suất: chạy trong luồng riêng, có tiến độ, hủy được");
 
   const errs = errors.filter((e) => !/ERR_TUNNEL|ERR_CONNECTION|fonts\.(googleapis|gstatic)|Failed to load resource/.test(e));
   assert.deepEqual(errs, [], "không có lỗi console của ứng dụng: " + JSON.stringify(errs.slice(0, 5)));

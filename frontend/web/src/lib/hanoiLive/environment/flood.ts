@@ -62,7 +62,10 @@ export class Flood {
   private lakeRainV = 0;
   private riverSink = 0;
 
-  constructor(terrain: Terrain) {
+  /** `roughness` multiplies every Manning coefficient (1 = the values below); the ensemble uses it as an uncertain factor. */
+  constructor(terrain: Terrain, opts: { roughness?: number } = {}) {
+    const rough = opts.roughness ?? 1;
+    if (!(rough > 0 && rough < Infinity)) throw new RangeError(`Flood: roughness multiplier must be > 0, got ${rough}`);
     this.t = terrain;
     const n = terrain.grid.n;
     this.h = new Float64Array(n);
@@ -75,7 +78,7 @@ export class Flood {
     this.outV = new Float64Array(n);
     const area0 = terrain.grid.dx * terrain.grid.dx;
     for (let k = 0; k < n; k++) {
-      this.nMan[k] = terrain.water[k] ? 0.03 : terrain.paved[k] ? 0.025 : 0.06;
+      this.nMan[k] = (terrain.water[k] ? 0.03 : terrain.paved[k] ? 0.025 : 0.06) * rough;
       if (terrain.water[k] === 1) {
         this.h[k] = Math.max(0, terrain.lakeSurface - terrain.z[k]!);
         this.lakeVol0 += this.h[k]! * terrain.phi[k]! * area0;

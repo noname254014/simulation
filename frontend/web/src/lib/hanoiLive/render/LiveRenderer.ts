@@ -4,7 +4,7 @@
  *
  *   LiveBuildings (damage shader) - LiveGround (ground colour + flood surface) - AgentsLayer (cars, motos, buses, people, trains)
  *   PropsLayer (trees, lamps, signs, signals, billboards, debris) - Atmosphere (sky, light, fog, rain, lightning)
- *   Diorama (sand-table plinth and parchment) - WaterLayer (lake / river)
+ *   Diorama (sand-table plinth and parchment) - WaterLayer (lake / river) - AnalysisLayer (ensemble map, on request)
  *
  * Presentation options (`setWaterStyle`, `setQuality`, `setAutoRotate`) only change how the state is drawn.
  *
@@ -14,8 +14,10 @@
  */
 import type { CameraMode, CityScene } from "../../hanoiCity/CityScene";
 import * as THREE from "three";
+import { animate, prefersReducedMotion } from "../../animate";
 import type { LiveEngine } from "../engine";
 import { AgentsLayer } from "./agentsLayer";
+import { AnalysisLayer } from "./analysisLayer";
 import { Atmosphere } from "./atmosphere";
 import { Diorama, type MapBounds } from "./diorama";
 import { LiveBuildings } from "./liveBuildings";
@@ -59,6 +61,9 @@ export class LiveRenderer {
   private readonly sky = makeSkyUniforms();
   private readonly diorama: Diorama;
   private readonly water: WaterLayer;
+  private readonly analysis: AnalysisLayer;
+  private analysisOn = false;
+  private outlinedCollapsed = 0;
   private intro: { t: number; from: THREE.Vector3; to: THREE.Vector3 } | null = null;
   private insets: ViewInsets = { left: 0, right: 0, top: 0, bottom: 0 };
   private viewKey = "";
@@ -102,7 +107,8 @@ export class LiveRenderer {
     const bounds: MapBounds = { x0: grid.x0, y0: grid.y0, x1: grid.x0 + grid.nx * grid.dx, y1: grid.y0 + grid.ny * grid.dx };
     this.diorama = new Diorama(bounds);
     this.water = new WaterLayer(cs.waterData, bounds, this.sky);
-    cs.scene.add(this.diorama.group, this.water.group);
+    this.analysis = new AnalysisLayer(bounds, grid.nx, grid.ny);
+    cs.scene.add(this.diorama.group, this.water.group, this.analysis.group);
     this.bounds = bounds;
     this.frameModel();
     this.build();
@@ -120,7 +126,39 @@ export class LiveRenderer {
     this.agents.capture();
     this.buildings.update();
     this.applyStyle();
+    this.applyAnalysis();
     this.dirty = true;
+  }
+
+  /**
+   * Show the ensemble map (`share` per flood-grid cell, see AnalysisLayer) instead of the live water, vehicles and street objects;
+   * `null` returns to the running city.
+   */
+  setAnalysis(share: Float32Array | null): void {
+    const on = share !== null;
+    if (share) this.analysis.set(share);
+    if (on === this.analysisOn) return;
+    this.analysisOn = on;
+    this.applyAnalysis();
+    if (on && !prefersReducedMotion()) {
+      this.analysis.opacity = 0;
+      animate(this.analysis, { opacity: 1, duration: 900, ease: "out(2)" });
+    } else this.analysis.opacity = 1;
+  }
+
+  get showingAnalysis(): boolean {
+    return this.analysisOn;
+  }
+
+  private applyAnalysis(): void {
+    const on = this.analysisOn;
+    this.analysis.group.visible = on;
+    if (on) this.outline();
+    this.agents.group.visible = !on;
+    this.props.group.visible = !on;
+    this.ground.flood.visible = !on;
+    this.buildings.setGhost(on);
+    this.atmo.showRain = !on;
   }
 
   /** Default view: the whole sand table, seen from the south; a short fly-in unless the user prefers reduced motion. */
@@ -252,6 +290,12 @@ export class LiveRenderer {
     this.build();
   }
 
+  private outline(): void {
+    const s = this.engine.environment.structures;
+    this.outlinedCollapsed = s.collapsedIdx.length;
+    this.analysis.outline(this.engine.world, s);
+  }
+
   /** One engine step now (used by headless tests and the "step" button). */
   stepOnce(): void {
     for (const h of this.beforeStep) h(this.engine);
@@ -300,6 +344,7 @@ export class LiveRenderer {
     if (this.sinceB > 1 && this.dirty) {
       this.sinceB = 0;
       this.buildings.update();
+      if (this.analysisOn && this.engine.environment.structures.collapsedIdx.length !== this.outlinedCollapsed) this.outline();
     }
     if (this.sinceG > 0.5 && this.dirty) {
       this.sinceG = 0;
@@ -333,9 +378,10 @@ export class LiveRenderer {
     this.cs.camera.clearViewOffset();
     this.cs.setLiveMode(false);
     this.disposeLayers();
-    this.cs.scene.remove(this.diorama.group, this.water.group);
+    this.cs.scene.remove(this.diorama.group, this.water.group, this.analysis.group);
     this.diorama.dispose();
     this.water.dispose();
+    this.analysis.dispose();
     this.cs.enableShadows(false);
     this.atmo.dispose();
     void this.lastNowMs;

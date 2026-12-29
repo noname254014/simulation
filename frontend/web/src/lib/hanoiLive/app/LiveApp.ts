@@ -13,6 +13,10 @@ import { CityScene } from "../../hanoiCity/CityScene";
 import type { CityBundle } from "../../hanoiCity/types";
 import { AiBridge, type AiOutcome } from "../ai/bridge";
 import { MAX_AI_WEIGHT, type Directive } from "../ai/directive";
+import type { ThresholdIndex } from "../ensemble/aggregate";
+import type { Storm } from "../ensemble/design";
+import type { Baseline } from "../ensemble/member";
+import { startEnsemble, type EnsembleRun } from "../ensemble/runner";
 import { LocalHeuristicProvider } from "../ai/local";
 import { AnthropicProvider } from "../ai/anthropic";
 import { OpenAiCompatProvider } from "../ai/openaiCompat";
@@ -105,6 +109,13 @@ export class LiveApp {
   /** events of the scenario builder (kept here so the tab can unmount without losing them) */
   builder: BuilderEvent[] = [];
   builderName = "Kịch bản của tôi";
+  /** flood ensemble: settings of the next run, the latest run, and what the map shows of it */
+  ensembleStorm: Storm = { totalMm: 100, durationMin: 60 };
+  ensembleSize = 16;
+  ensembleThreshold: ThresholdIndex = 0;
+  ensembleShow = true;
+  ensemble: EnsembleRun | null = null;
+  private shownMembers = 0;
   weightsInfo: { loaded: boolean; meta: Record<string, unknown> | null; note: string } = { loaded: false, meta: null, note: "chưa tải" };
   stats: ControllerView = { fps: 0, achievedSpeed: 0, simTime: 0, hour: 0 };
   notice = "";
@@ -195,6 +206,7 @@ export class LiveApp {
   /** (Re)create the city with the draft parameters (people and objects are re-generated; the camera stays). */
   rebuild(params?: Params): void {
     if (this.runner.state === "running") this.runner.stop();
+    this.clearEnsemble(); // the map belongs to the city it was computed on
     this.applied = sanitizeParams(params ?? this.draft);
     this.draft = cloneParams(this.applied);
     this.engine = new LiveEngine(this.bundle, this.applied, this.world);
@@ -311,6 +323,66 @@ export class LiveApp {
     if (entry.decision === "pending") entry.decision = "dismissed";
   }
 
+  /* ------------------------------------------------------------------------------------------------ flood ensemble */
+
+  private baseline(): Baseline {
+    const w = this.applied.world;
+    return { drainMmH: w.drainMmH, infiltrationMmH: w.infiltrationMmH, pumpM3s: w.pumpM3s };
+  }
+
+  /** Run the design storm many times on the city's terrain, in background workers. */
+  runEnsemble(): void {
+    this.clearEnsemble();
+    try {
+      this.ensemble = startEnsemble(
+        this.engine.environment.terrain,
+        { storm: { ...this.ensembleStorm }, members: this.ensembleSize, seed: this.applied.seed, base: this.baseline() },
+        () => this.refreshEnsembleView(),
+      );
+      this.ensembleShow = true;
+    } catch (e) {
+      this.notice = `Không chạy được tổ hợp: ${(e as Error).message}`;
+    }
+  }
+
+  cancelEnsemble(): void {
+    this.ensemble?.cancel();
+  }
+
+  clearEnsemble(): void {
+    this.ensemble?.cancel();
+    this.ensemble = null;
+    this.shownMembers = 0;
+    this.renderer.setAnalysis(null);
+  }
+
+  /** True when drainage or pumping changed since the run, so the map no longer describes the city as configured. */
+  ensembleStale(): boolean {
+    const r = this.ensemble;
+    if (!r) return false;
+    const now = this.baseline();
+    return (Object.keys(now) as (keyof Baseline)[]).some((k) => now[k] !== r.config.base[k]);
+  }
+
+  setEnsembleView(show: boolean, threshold: ThresholdIndex = this.ensembleThreshold): void {
+    this.ensembleShow = show;
+    this.ensembleThreshold = threshold;
+    this.shownMembers = 0;
+    this.refreshEnsembleView();
+  }
+
+  private refreshEnsembleView(): void {
+    const r = this.ensemble;
+    if (!r || !this.ensembleShow || r.aggregate.members === 0) {
+      this.shownMembers = 0;
+      this.renderer.setAnalysis(null);
+      return;
+    }
+    if (r.aggregate.members === this.shownMembers) return; // progress messages do not change the map
+    this.shownMembers = r.aggregate.members;
+    this.renderer.setAnalysis(r.aggregate.probability(this.ensembleThreshold));
+  }
+
   /* ------------------------------------------------------------------------------------------------ monitor */
 
   private afterStep(e: LiveEngine): void {
@@ -329,6 +401,7 @@ export class LiveApp {
   }
 
   dispose(): void {
+    this.ensemble?.cancel();
     this.runner.stop();
     this.renderer.dispose();
     this.scene.dispose();
