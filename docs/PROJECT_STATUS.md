@@ -15,7 +15,7 @@
 - Các nhánh `archive/sim-src-2026-12`, `feat/hanoi-live-city`, `fix/section1-hanoi-live-city`, `fix/security-main`, `fix/flood-numerics`, `feat/web-sa-ban` đã nằm trong lịch sử `main` (chưa xóa).
 - Muốn bỏ đợt giao diện web: `git revert -m 1 c8f09a7`.
 - `fix/pump-units` (commit `ccfb2f0`) đã gộp vào `main` ngày 29/12 bằng `b37fba0` (chủ kho trả lời "Tiếp" khi được hỏi). Muốn bỏ: `git revert -m 1 b37fba0`.
-- `ci/minimal`, tách từ `main`: workflow `.github/workflows/ci.yml` (#2), **chưa gộp, chờ chủ kho duyệt**.
+- `ci/minimal` (workflow `.github/workflows/ci.yml`, #2) đã gộp vào `main` ngày 29/12 (chủ kho đồng ý).
 
 ## 2. Việc đã làm (28–29/12): giao diện web và bản đồ 3D
 
@@ -69,7 +69,7 @@
 4. Cảnh 3D của trang phát lại chưa theo phong cách mới.
 5. Trên điện thoại, bảng điều khiển của sa bàn chiếm nửa trên màn hình (ẩn được bằng nút "Ẩn bảng").
 6. Lược đồ ngập tiến–lùi vẫn nhạy với bước không đều; `step()` với `dt` lớn chậm hơn trước. Hiện không nơi nào gọi quá 0,5 s.
-7. CI (#2) mới có trên `ci/minimal`, chưa gộp. CI chưa chạy `ui_smoke` (cần cài Chromium).
+7. CI chưa chạy `ui_smoke` (cần cài Chromium).
 8. `run_id` của `simulation-core` chỉ băm các tệp trong `simulator._CODE_FILES`.
 9. `docs/report/` (bản 22/12) còn mô tả bước thời gian ngập cũ.
 10. CSP mặc định của `helmet` (`backend/api/src/app.ts`) chặn lời gọi AI bên ngoài (ghi nhận từ đợt kiểm toán trước, chưa kiểm lại).
@@ -85,12 +85,11 @@
 - Sửa thêm: hai thanh trượt "thoát nước (cống)" và "thấm đất" ghi là áp dụng ngay nhưng chỉ có tác dụng khi dựng lại thành phố.
 - Kiểm thử: `scn_test` 13/13 (ca mới trượt trên mã cũ), `flood_numerics_test` 14/14 (thêm 2 ca thể tích bơm), `nn_test` 8/8, `ai_test` 10/10, `env_test`/`storm_test` chạy xong, typecheck, build, `ui_smoke` 10/10.
 
-**CI (#2, nhánh `ci/minimal`):** hai job trên GitHub Actions, chạy mỗi lần đẩy mã và mỗi pull request: web/API (Node 24: `npm ci`, typecheck, build, 6 bộ test headless) và Python (3.11: `pytest`). Lần chạy đầu ngày 29/12 (run `52461109515`) đạt cả hai; `pytest` 1812 đạt.
+**CI (#2, đã gộp vào `main`):** hai job trên GitHub Actions, chạy mỗi lần đẩy mã và mỗi pull request: web/API (Node 24: `npm ci`, typecheck, build, 6 bộ test headless) và Python (3.11: `pytest`). Lần chạy đầu ngày 29/12 (run `52461109515`) đạt cả hai; `pytest` 1812 đạt.
 
 **Tiếp theo:**
-1. Chủ kho duyệt rồi gộp `ci/minimal`.
-2. (#3) Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
-3. Đưa `ui_smoke` vào CI và cập nhật `docs/report/` về bước thời gian ngập.
+1. (#3) Thêm ca có đất khô vào test đối chiếu với Python (bước đã khớp) và quyết định có giữ giới hạn Froude của TS không.
+2. Đưa `ui_smoke` vào CI và cập nhật `docs/report/` về bước thời gian ngập.
 
 ## 10. Đợt 27/12: độ tin cậy số học của bộ giải ngập (`environment/flood.ts`)
 
