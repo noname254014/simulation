@@ -16,6 +16,8 @@ export interface RoadLink {
   highway: string;
   name: string;
   free_speed_mps: number;
+  /** OSM bridge: the deck is above the water, so flood depth underneath does not apply. */
+  bridge?: boolean;
 }
 
 export interface SignalPlan {
@@ -61,10 +63,40 @@ export interface CityBundle {
   metro: MetroLineData[];
   buildings: Building[];
   water: {
-    areas: { id: number; xy: [number, number][]; name: string }[];
+    areas: WaterArea[];
     lines: { id: number; xy: [number, number][]; name: string; kind: string }[];
   };
-  meta: { counts: Record<string, number> };
+  /** Road ways as mapped (OSM bundles): drawn and rasterised in full even where the graph merges very short links. */
+  streets?: Street[];
+  /** Footways, paths, service alleys: picture only. */
+  paths?: { id: number; xy: [number, number][]; kind: string }[];
+  bridges?: { id: number; xy: [number, number][]; name: string; kind: "road" | "foot"; highway: string }[];
+  meta: { counts: Record<string, number>; attribution?: string; osm_timestamp?: string; height_sources?: Record<string, number> };
+}
+
+export interface WaterArea {
+  id: number;
+  xy: [number, number][];
+  name: string;
+  /** Islands. */
+  holes?: [number, number][][];
+  /** river | lake | pond | basin | ... (absent in the synthetic fixture). */
+  kind?: string;
+}
+
+export interface Street {
+  id: number;
+  xy: [number, number][]; // one-way streets are oriented in the direction of travel
+  lanes: number; // per direction
+  oneway: boolean;
+  highway: string;
+  name: string;
+  bridge: boolean;
+}
+
+/** True for a bundle built from OpenStreetMap (real geography; elevation is still assumed). */
+export function isOsmBundle(b: CityBundle): boolean {
+  return b.source.startsWith("openstreetmap");
 }
 
 export interface TrainFrame {

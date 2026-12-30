@@ -33,6 +33,9 @@ jobs:
         run: |
           npx tsx tools/flood_numerics_test.ts
           npx tsx tools/ensemble_test.ts
+      - name: Real-map (OpenStreetMap) city tests
+        working-directory: frontend/web
+        run: npx tsx tools/osm_city_test.ts
       - name: Scenario, environment, storm, neural-net and AI tests
         working-directory: frontend/web
         run: |

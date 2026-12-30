@@ -31,6 +31,7 @@ export interface WLink {
   highway: string;
   name: string;
   rev: number; // opposite directed link or -1
+  bridge: boolean;
   mx: number;
   my: number;
   stopS: number; // stop line position (m from the start of the link)
@@ -157,7 +158,7 @@ export class World {
       poly.at(len / 2, mid);
       this.links.push({
         idx: i, id: l.id, from, to, poly, walk, len, lanes: l.lanes, width, v0: Math.max(3, l.free_speed_mps), highway: l.highway, name: l.name,
-        rev: -1, mx: mid.x, my: mid.y, stopS: Math.max(0.55 * len, len - 9),
+        rev: -1, bridge: l.bridge === true, mx: mid.x, my: mid.y, stopS: Math.max(0.55 * len, len - 9),
       });
       this.linkById.set(l.id, i);
       this.nodes[from]!.outs.push(i);

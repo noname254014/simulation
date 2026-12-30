@@ -62,7 +62,7 @@ export class Environment {
     this.params = params;
     this.applyParams();
     this.debris = new Debris(world, params, this.terrain, rng);
-    this.structures = new Structures(world, params, rng, this.terrain.grid, this.debris);
+    this.structures = new Structures(world, params, rng, this.terrain, this.debris);
     this.vegetation = new Vegetation(world, params, rng, this.terrain, this.debris, traffic);
     this.furniture = new Furniture(world, params, rng, signals, traffic, this.debris, this.structures);
     this.surface = new Surface(world, this.terrain, params);

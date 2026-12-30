@@ -17,7 +17,7 @@ import type { Rng } from "../rng";
 import type { BuildKind, World } from "../world";
 import type { Debris } from "./debris";
 import type { Flood } from "../environment/flood";
-import type { Grid } from "../environment/terrain";
+import type { Terrain } from "../environment/terrain";
 
 export function normCdf(x: number): number {
   // Abramowitz-Stegun 7.1.26 via erf
@@ -32,6 +32,35 @@ const ROOF_M: Record<BuildKind, number> = { residential: 40, apartments: 52, com
 /** median 10-m gust (m/s) that breaks half of a building's glazing (label U) */
 const WINDOW_M = 38;
 const COLLAPSE_M: Record<BuildKind, number> = { residential: 62, apartments: 85, commercial: 72, office: 85, other: 64 };
+
+/**
+ * The land cell whose water depth a building at (x, y) feels.  A house on a small island (Tháp Rùa) or at the water's edge can fall in a
+ * cell that is rasterised as lake or river; the depth of that water body says nothing about the house, so the nearest land cell within
+ * `rings` cells stands in for it (-1 when there is none: no flooding is computed).
+ */
+export function landCell(terrain: Pick<Terrain, "grid" | "water">, x: number, y: number, rings = 5): number {
+  const { grid, water } = terrain;
+  const c = grid.cellOf(x, y);
+  if (c < 0 || water[c] === 0) return c;
+  const i0 = c % grid.nx;
+  const j0 = Math.floor(c / grid.nx);
+  for (let r = 1; r <= rings; r++) {
+    let best = -1;
+    let bestD = Infinity;
+    for (let j = Math.max(0, j0 - r); j <= Math.min(grid.ny - 1, j0 + r); j++) {
+      for (let i = Math.max(0, i0 - r); i <= Math.min(grid.nx - 1, i0 + r); i++) {
+        if (Math.max(Math.abs(i - i0), Math.abs(j - j0)) !== r || water[grid.idx(i, j)] !== 0) continue;
+        const d = (grid.cx(i) - x) ** 2 + (grid.cy(j) - y) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = grid.idx(i, j);
+        }
+      }
+    }
+    if (best >= 0) return best;
+  }
+  return -1;
+}
 
 export interface BuildingState {
   windows: number; // 0..1 broken fraction
@@ -60,7 +89,7 @@ export class Structures {
   private readonly debris: Debris;
   private readonly rng: Rng;
 
-  constructor(world: World, params: Params, rng: Rng, grid: Grid, debris: Debris) {
+  constructor(world: World, params: Params, rng: Rng, terrain: Terrain, debris: Debris) {
     this.world = world;
     this.params = params;
     this.debris = debris;
@@ -69,7 +98,7 @@ export class Structures {
       const r = this.rng.fork(i);
       this.b.push({
         windows: 0, roof: 0, collapse: 0, flood: 0, waterMark: 0, mud: 0, damage: 0, ds: 0, fm: r.lognormal(0, 0.25),
-        cell: grid.cellOf(bd.door.x, bd.door.y), cell2: grid.cellOf(bd.cx, bd.cy), nextGlass: 0.12, nextRoof: 0.25, rubbled: false,
+        cell: landCell(terrain, bd.door.x, bd.door.y), cell2: landCell(terrain, bd.cx, bd.cy), nextGlass: 0.12, nextRoof: 0.25, rubbled: false,
       });
     });
     this.counts[0] = this.b.length;

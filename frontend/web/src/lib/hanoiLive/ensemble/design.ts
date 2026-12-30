@@ -36,15 +36,15 @@ export function rainAt(t: number, s: Storm): number {
   return peakMmH(s) * Math.max(0, Math.min(1, t / rampS(s), (d - t) / rampS(s)));
 }
 
-export type FactorKey = "rain" | "drain" | "infiltration" | "roughness" | "pump" | "wetness";
+export type FactorKey = "rain" | "drain" | "infiltration" | "roughness" | "pump" | "wetness" | "relief";
 
 export interface Factor {
   key: FactorKey;
   label: string;
   lo: number;
   hi: number;
-  /** "x": multiplies the value the city uses now; "abs": the value itself */
-  kind: "x" | "abs";
+  /** "x": multiplies the value the city uses now; "abs": the share itself (0..1); "m": metres */
+  kind: "x" | "abs" | "m";
 }
 
 export const FACTORS: readonly Factor[] = [
@@ -56,16 +56,26 @@ export const FACTORS: readonly Factor[] = [
   { key: "wetness", label: "Đất ẩm sẵn", lo: 0.1, hi: 0.7, kind: "abs" },
 ];
 
-export type Member = Record<FactorKey, number>;
+/** Only for a city without elevation data: how uneven the unknown ground may be (amplitude, label U). */
+export const RELIEF_FACTOR: Factor = { key: "relief", label: "Gồ ghề mặt đất", lo: 0.05, hi: 0.4, kind: "m" };
+
+export function factorsFor(unknownRelief: boolean): readonly Factor[] {
+  return unknownRelief ? [...FACTORS, RELIEF_FACTOR] : FACTORS;
+}
+
+/** One value per factor plus the seed of the member's relief pattern (used when `relief` > 0). */
+export type Member = Record<FactorKey, number> & { reliefSeed: number };
 
 /** The city exactly as configured (0.25 is the flood solver's initial soil saturation). */
-export const NOMINAL: Readonly<Member> = { rain: 1, drain: 1, infiltration: 1, roughness: 1, pump: 1, wetness: 0.25 };
+export const NOMINAL: Readonly<Member> = { rain: 1, drain: 1, infiltration: 1, roughness: 1, pump: 1, wetness: 0.25, relief: 0, reliefSeed: 1 };
 
-export function sampleMembers(n: number, seed: number): Member[] {
+export function sampleMembers(n: number, seed: number, factors: readonly Factor[] = FACTORS): Member[] {
   if (!Number.isInteger(n) || n < 1) throw new RangeError(`sampleMembers: n must be a positive integer, got ${n}`);
   const root = new Rng(seed).fork("ensemble");
   const out: Member[] = Array.from({ length: n }, () => ({ ...NOMINAL }));
-  for (const f of FACTORS) {
+  const reliefSeeds = root.fork("relief-seed");
+  for (const m of out) m.reliefSeed = 1 + reliefSeeds.int(0x7ffffffe);
+  for (const f of factors) {
     const r = root.fork(f.key);
     const strata = Array.from({ length: n }, (_, i) => i);
     for (let i = n - 1; i > 0; i--) {

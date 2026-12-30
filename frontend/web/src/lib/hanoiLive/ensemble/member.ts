@@ -1,6 +1,6 @@
 /** One member of the ensemble: a fresh flood solver on the city's terrain, the design storm, one set of factors. */
 import { Flood } from "../environment/flood";
-import type { Terrain } from "../environment/terrain";
+import { withRelief, type Terrain } from "../environment/terrain";
 import { RECESSION_MIN, rainAt, type Member, type Storm } from "./design";
 
 /** The values the running city uses now; the ensemble varies around them. */
@@ -20,7 +20,8 @@ export interface MemberResult {
 const CHUNK_S = 30;
 
 export function runMember(terrain: Terrain, base: Baseline, storm: Storm, m: Member, onProgress?: (fraction: number) => void): MemberResult {
-  const flood = new Flood(terrain, { roughness: m.roughness });
+  const ground = m.relief > 0 && terrain.freeRelief ? { ...terrain, z: withRelief(terrain, m.relief, m.reliefSeed) } : terrain;
+  const flood = new Flood(ground, { roughness: m.roughness });
   flood.drainMmH = base.drainMmH * m.drain;
   flood.infiltrationMmH = base.infiltrationMmH * m.infiltration;
   flood.pumpQ = base.pumpM3s * m.pump;

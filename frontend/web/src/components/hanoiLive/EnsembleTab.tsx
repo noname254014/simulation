@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { animate, prefersReducedMotion, stagger } from "../../lib/animate";
 import type { LiveApp } from "../../lib/hanoiLive/app/LiveApp";
 import { THRESHOLDS_M, criticalRho, rankCorrelation, type ThresholdIndex } from "../../lib/hanoiLive/ensemble/aggregate";
-import { FACTORS, RECESSION_MIN, deliveredMm, peakMmH } from "../../lib/hanoiLive/ensemble/design";
+import { RECESSION_MIN, deliveredMm, factorsFor, peakMmH, type Factor } from "../../lib/hanoiLive/ensemble/design";
 import type { EnsembleRun } from "../../lib/hanoiLive/ensemble/runner";
 import { downloadJson, fmt } from "./common";
 
@@ -67,7 +67,7 @@ function SpreadPlot({ run, t, median }: { run: EnsembleRun; t: ThresholdIndex; m
     });
   const describe = (id: number): string => {
     const m = run.members[id]!;
-    const parts = FACTORS.map((f) => `${f.label.toLowerCase()} ${f.kind === "x" ? "×" + fmt(m[f.key], 2) : fmt(m[f.key] * 100) + " %"}`);
+    const parts = run.factors.map((f) => `${f.label.toLowerCase()} ${factorValue(f, m[f.key])}`);
     return `Kịch bản ${id + 1}: ${fmt(run.areaByMember[t][id], 2)} km² · ${parts.join(", ")}`;
   };
   return (
@@ -97,7 +97,7 @@ function SpreadPlot({ run, t, median }: { run: EnsembleRun; t: ThresholdIndex; m
 function Drivers({ run, t }: { run: EnsembleRun; t: ThresholdIndex }) {
   const n = run.members.length;
   const crit = criticalRho(n);
-  const rows = FACTORS.map((f) => ({ f, rho: rankCorrelation(run.members.map((m) => m[f.key]), run.areaByMember[t]) })).sort((a, b) => Math.abs(b.rho) - Math.abs(a.rho));
+  const rows = run.factors.map((f) => ({ f, rho: rankCorrelation(run.members.map((m) => m[f.key]), run.areaByMember[t]) })).sort((a, b) => Math.abs(b.rho) - Math.abs(a.rho));
   return (
     <>
       <div className="hc-h">Yếu tố chi phối diện tích ngập</div>
@@ -119,12 +119,18 @@ function Drivers({ run, t }: { run: EnsembleRun; t: ThresholdIndex }) {
   );
 }
 
+function factorValue(f: Factor, v: number): string {
+  return f.kind === "x" ? `×${fmt(v, 2)}` : f.kind === "m" ? `${fmt(v, 2)} m` : `${fmt(v * 100)} %`;
+}
+
 function exportRun(run: EnsembleRun): void {
   downloadJson("to-hop-ngap.json", {
     kind: "hanoi-live flood ensemble",
-    note: "Synthetic, uncalibrated city. Shares are over assumed scenarios, not real-world probabilities.",
+    note: run.factors.some((f) => f.key === "relief")
+      ? "OpenStreetMap geography, elevation assumed (no DEM), uncalibrated. Shares are over assumed scenarios, not real-world probabilities."
+      : "Synthetic, uncalibrated city. Shares are over assumed scenarios, not real-world probabilities.",
     config: run.config,
-    factors: FACTORS,
+    factors: run.factors,
     members: run.members.map((m, i) => ({ ...m, areaKm2Over10cm: run.areaByMember[0][i], areaKm2Over30cm: run.areaByMember[1][i] })),
     maxMassError: run.maxMassError,
     shareOver10cm: Array.from(run.aggregate.probability(0), (v) => Math.round(v * 1000) / 1000),
@@ -138,6 +144,7 @@ export function EnsembleTab({ app }: { app: LiveApp }) {
   const run = app.ensemble;
   const busy = run?.status === "running";
   const t = app.ensembleThreshold;
+  const unknownRelief = Boolean(app.engine.environment.terrain.freeRelief);
   const storm = app.ensembleStorm;
   const delivered = deliveredMm(storm);
   const s = run && run.aggregate.members > 0 ? run.aggregate.summary(t) : null;
@@ -238,13 +245,18 @@ export function EnsembleTab({ app }: { app: LiveApp }) {
       <details className="hl-assume">
         <summary>Giả định của tổ hợp (chưa hiệu chỉnh)</summary>
         <ul>
-          {FACTORS.map((f) => (
+          {factorsFor(unknownRelief).map((f) => (
             <li key={f.key}>
-              {f.label}: {f.kind === "x" ? `×${fmt(f.lo, 2)} đến ×${fmt(f.hi, 2)} giá trị đang dùng` : `${fmt(f.lo * 100)} % đến ${fmt(f.hi * 100)} %`}
+              {f.label}: {f.kind === "x" ? `×${fmt(f.lo, 2)} đến ×${fmt(f.hi, 2)} giá trị đang dùng` : `${factorValue(f, f.lo)} đến ${factorValue(f, f.hi)}`}
             </li>
           ))}
         </ul>
-        <p>Lấy mẫu siêu khối Latin. Địa hình và thành phố là tổng hợp, nên đây không phải xác suất ngập của phố thật và không phải dự báo thời tiết.</p>
+        <p>
+          Lấy mẫu siêu khối Latin.{" "}
+          {unknownRelief
+            ? "Phố, nhà, hồ và sông lấy từ OpenStreetMap, nhưng không có dữ liệu độ cao: mỗi kịch bản dùng một mặt đất giả định khác nhau. Đây không phải xác suất ngập đã kiểm chứng của phố thật và không phải dự báo thời tiết."
+            : "Địa hình và thành phố là tổng hợp, nên đây không phải xác suất ngập của phố thật và không phải dự báo thời tiết."}
+        </p>
       </details>
     </div>
   );

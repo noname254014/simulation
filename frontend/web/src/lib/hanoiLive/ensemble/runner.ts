@@ -1,7 +1,7 @@
 /** Spreads the members of an ensemble over a few workers and aggregates their results as they arrive. */
 import type { Terrain } from "../environment/terrain";
 import { EnsembleAggregate } from "./aggregate";
-import { sampleMembers, type Member, type Storm } from "./design";
+import { factorsFor, sampleMembers, type Factor, type Member, type Storm } from "./design";
 import type { Baseline } from "./member";
 import { packTerrain, type FromWorker, type ToWorker } from "./protocol";
 
@@ -23,6 +23,8 @@ export interface EnsembleRun {
   readonly config: EnsembleConfig;
   /** factors of each member */
   readonly members: Member[];
+  /** the factors that vary in this ensemble */
+  readonly factors: readonly Factor[];
   readonly aggregate: EnsembleAggregate;
   /** flooded area (km2) by member index at each threshold; NaN until that member is done */
   readonly areaByMember: [number[], number[]];
@@ -51,7 +53,8 @@ export function startEnsemble(
   onChange: (run: EnsembleRun) => void = () => undefined,
   opts: { workers?: number; createWorker?: () => WorkerLike } = {},
 ): EnsembleRun {
-  const members = sampleMembers(config.members, config.seed);
+  const factors = factorsFor(Boolean(terrain.freeRelief));
+  const members = sampleMembers(config.members, config.seed, factors);
   const t0 = performance.now();
   const count = Math.max(1, Math.min(members.length, opts.workers ?? defaultWorkers()));
   const create = opts.createWorker ?? browserWorker;
@@ -62,6 +65,7 @@ export function startEnsemble(
   const run: EnsembleRun = {
     config,
     members,
+    factors,
     aggregate: new EnsembleAggregate(terrain),
     areaByMember: [members.map(() => NaN), members.map(() => NaN)],
     workers: count,

@@ -32,7 +32,8 @@ export class Surface {
     const p = { x: 0, y: 0, dx: 0, dy: 0 };
     for (const l of world.links) {
       const cells = new Set<number>();
-      for (let s = 0; s <= l.len; s += 12) {
+      // a bridge deck is above the water: it takes no flood depth, mud or damage from the ground under it
+      for (let s = 0; !l.bridge && s <= l.len; s += 12) {
         l.poly.at(s, p);
         const c = terrain.grid.cellOf(p.x, p.y);
         if (c >= 0) cells.add(c);
