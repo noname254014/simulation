@@ -14,8 +14,12 @@ Pipeline
                           class table, short links (< v_f dt: CFL) contracted and *reported*, largest strongly connected component
     ``extract_metro``     metro / light-rail lines: ordered polyline, stations with arc-length, elevated / underground profile
     ``extract_buildings`` footprints with height from ``height`` / ``building:levels`` / class default (source recorded)
-    ``extract_water``     lake / river polygons and waterway lines
-    ``build_city``        everything in one JSON-serialisable bundle
+    ``extract_water``     lake / river polygons (closed ways and ``multipolygon`` relations, with islands as holes) and waterway lines
+    ``extract_bridges``   bridge ways, drawn by the viewer above the water (road bridges are also links, marked ``bridge``)
+    ``extract_paths``     footways / paths / service alleys, for the picture only (not part of the traffic graph)
+    ``extract_streets``   the road ways as mapped, for the picture (the traffic graph merges very short links)
+    ``merge_overpass``    union of several exports of the same area by ``(type, id)``
+    ``build_city``        everything in one JSON-serialisable bundle; ``clip=True`` cuts everything to the bbox
 
 Simplifications are listed in ``bundle["meta"]["simplifications"]``; they change geometry by at most the contracted length.
 """
@@ -24,6 +28,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import defaultdict
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -41,6 +46,10 @@ __all__ = [
     "extract_buildings",
     "extract_metro",
     "extract_water",
+    "extract_bridges",
+    "extract_paths",
+    "extract_streets",
+    "merge_overpass",
     "build_city",
     "haversine_m",
 ]
@@ -72,6 +81,13 @@ _BUILDING_DEFAULT_HEIGHT_M = {
 }  # label U
 _FLOOR_HEIGHT_M = 3.2  # label U
 _METRO_ROUTES = {"subway", "light_rail"}
+_NOT_OPERATING = {"proposed", "construction", "planned", "abandoned", "disused", "razed", "demolished"}
+_PATH_CLASSES = {"footway", "path", "steps", "pedestrian", "service", "cycleway", "track"}
+# water kinds the flood model treats as open water; anything else tagged natural=water is kept as "water" unless it is decorative
+_WATER_KINDS = {"river", "canal", "lake", "pond", "basin", "reservoir", "moat", "oxbow", "lagoon"}
+# assumed storey counts (and their weights) for buildings without any height tag, used only when ``assume_floors`` is asked for
+_ASSUMED_FLOORS = ((2, 0.20), (3, 0.35), (4, 0.30), (5, 0.15))  # label U: typical Hanoi tube houses, not surveyed
+OSM_ATTRIBUTION = "© OpenStreetMap contributors (ODbL 1.0)"
 
 
 # ------------------------------------------------------------------------------------------------ projection
@@ -195,6 +211,117 @@ def _length(xy: Sequence[Sequence[float]]) -> float:
     return math.fsum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(xy, xy[1:]))
 
 
+# ------------------------------------------------------------------------------------------------ merge, clip
+Box = tuple[float, float, float, float]  # x0, y0, x1, y1 [m]
+
+
+def merge_overpass(docs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Union of Overpass documents by ``(type, id)`` (first occurrence wins); the newest ``timestamp_osm_base`` is kept."""
+    seen: set[tuple[Any, Any]] = set()
+    elements: list[Any] = []
+    stamps: list[str] = []
+    for d in docs:
+        if not isinstance(d, Mapping) or not isinstance(d.get("elements"), list):
+            raise ValueError("not an Overpass JSON document (missing 'elements' list)")
+        stamp = (d.get("osm3s") or {}).get("timestamp_osm_base") if isinstance(d.get("osm3s"), Mapping) else None
+        if isinstance(stamp, str):
+            stamps.append(stamp)
+        for e in d["elements"]:
+            key = (e.get("type"), e.get("id")) if isinstance(e, Mapping) else (None, id(e))
+            if key in seen:
+                continue
+            seen.add(key)
+            elements.append(e)
+    out: dict[str, Any] = {"elements": elements}
+    if stamps:
+        out["osm3s"] = {"timestamp_osm_base": max(stamps)}
+    return out
+
+
+def _clip_segment(a: Sequence[float], b: Sequence[float], box: Box) -> tuple[float, float] | None:
+    """Liang-Barsky: parameters ``(t0, t1)`` of the part of segment a->b inside ``box``, or ``None``."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, a[0] - box[0]), (dx, box[2] - a[0]), (-dy, a[1] - box[1]), (dy, box[3] - a[1])):
+        if p == 0.0:
+            if q < 0.0:
+                return None
+            continue
+        r = q / p
+        if p < 0.0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 > t1:
+            return None
+    return t0, t1
+
+
+def _clip_way(xy: Sequence[Sequence[float]], ids: Sequence[Any], box: Box) -> list[tuple[list[tuple[float, float]], list[Any]]]:
+    """Split a polyline into its runs inside ``box``.  Points created on the boundary get node id ``None``."""
+    runs: list[tuple[list[tuple[float, float]], list[Any]]] = []
+    cur: list[tuple[float, float]] = []
+    cur_ids: list[Any] = []
+
+    def flush() -> None:
+        nonlocal cur, cur_ids
+        if len(cur) > 1:
+            runs.append((cur, cur_ids))
+        cur, cur_ids = [], []
+
+    for i in range(len(xy) - 1):
+        a, b = xy[i], xy[i + 1]
+        r = _clip_segment(a, b, box)
+        if r is None:
+            flush()
+            continue
+        t0, t1 = r
+        p0 = tuple(a) if t0 == 0.0 else (a[0] + t0 * (b[0] - a[0]), a[1] + t0 * (b[1] - a[1]))
+        p1 = tuple(b) if t1 == 1.0 else (a[0] + t1 * (b[0] - a[0]), a[1] + t1 * (b[1] - a[1]))
+        if not cur or t0 > 0.0:
+            flush()
+            cur, cur_ids = [p0], [ids[i] if t0 == 0.0 else None]
+        cur.append(p1)
+        cur_ids.append(ids[i + 1] if t1 == 1.0 else None)
+        if t1 < 1.0:
+            flush()
+    flush()
+    return runs
+
+
+def _clip_ring(ring: Sequence[Sequence[float]], box: Box) -> list[tuple[float, float]]:
+    """Sutherland-Hodgman clip of a polygon (no closing duplicate) to ``box``."""
+    out: list[tuple[float, float]] = [(p[0], p[1]) for p in ring]
+    for axis, value, sign in ((0, box[0], 1.0), (0, box[2], -1.0), (1, box[1], 1.0), (1, box[3], -1.0)):
+        inp, out = out, []
+        for i, a in enumerate(inp):
+            c = inp[(i + 1) % len(inp)]
+            da, dc = sign * (a[axis] - value), sign * (c[axis] - value)
+            if da >= 0:
+                out.append(a)
+            if (da >= 0) != (dc >= 0):
+                t = da / (da - dc)
+                out.append((a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t))
+        if not out:
+            break
+    return out
+
+
+def _ring_area(ring: Sequence[Sequence[float]]) -> float:
+    return 0.5 * abs(math.fsum(a[0] * c[1] - c[0] * a[1] for a, c in zip(ring, list(ring[1:]) + [ring[0]])))
+
+
+def _in_ring(p: Sequence[float], ring: Sequence[Sequence[float]]) -> bool:
+    inside = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        a, b = ring[i], ring[j]
+        if (a[1] > p[1]) != (b[1] > p[1]) and p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]:
+            inside = not inside
+        j = i
+    return inside
+
+
 # ------------------------------------------------------------------------------------------------------ roads
 def _first_int(value: Any) -> int | None:
     m = re.search(r"\d+", str(value))
@@ -290,23 +417,32 @@ def _scc_largest(n: int, edges: Iterable[tuple[int, int]]) -> set[int]:
     return set(best)
 
 
-def build_road_graph(raw: Mapping[str, Any], *, dt_s: float = 5.0, keep_largest_scc: bool = True) -> dict[str, Any]:
+def build_road_graph(raw: Mapping[str, Any], *, dt_s: float = 5.0, keep_largest_scc: bool = True, clip_box: Box | None = None) -> dict[str, Any]:
     """Directed link graph from the parsed ways.
 
     Key nodes = way ends, nodes shared by two ways (or visited twice) and ``highway=traffic_signals`` nodes.  Ways without node ids
     (no ``nodes`` list) are keyed by rounded coordinates (1 cm).  Links shorter than ``v_f dt`` (cannot hold one CFL-feasible cell) are
     contracted into their end nodes; links that become self-loops are dropped; both counts and lengths are reported.
+    With ``clip_box`` every way is first cut to the box (a way leaving and re-entering gives several pieces).
     """
     if dt_s <= 0 or not math.isfinite(dt_s):
         raise ValueError("dt_s must be positive")
-    way_items = [(wid, w) for wid, w in raw["ways"].items() if w["tags"].get("highway") in ROAD_CLASSES]
+    way_items: list[tuple[int, str, Mapping[str, Any]]] = []
+    for wid, w in raw["ways"].items():
+        if w["tags"].get("highway") not in ROAD_CLASSES:
+            continue
+        if clip_box is None:
+            way_items.append((wid, f"{wid}", w))
+        else:
+            for k, (xy, ids) in enumerate(_clip_way(w["xy"], w["nodes"], clip_box)):
+                way_items.append((wid, f"{wid}" if k == 0 else f"{wid}.{k}", {"tags": w["tags"], "xy": xy, "nodes": ids}))
 
     def key(w: Mapping[str, Any], i: int) -> Any:
         nid = w["nodes"][i]
         return nid if nid is not None else (round(w["xy"][i][0], 2), round(w["xy"][i][1], 2))
 
     use: dict[Any, int] = defaultdict(int)
-    for _, w in way_items:
+    for _, _, w in way_items:
         seen_here: set[Any] = set()
         for i in range(len(w["xy"])):
             k = key(w, i)
@@ -316,7 +452,7 @@ def build_road_graph(raw: Mapping[str, Any], *, dt_s: float = 5.0, keep_largest_
 
     node_xy: dict[Any, tuple[float, float]] = {}
     links: list[dict[str, Any]] = []
-    for wid, w in way_items:
+    for wid, tag, w in way_items:
         hw = w["tags"]["highway"]
         direction = _direction(w["tags"], hw)
         n = len(w["xy"])
@@ -340,7 +476,8 @@ def build_road_graph(raw: Mapping[str, Any], *, dt_s: float = 5.0, keep_largest_
                     f, t, geom, lanes_tag = kb, ka, xy[::-1], "lanes:backward"
                 if lanes_tag in w["tags"] and _first_int(w["tags"][lanes_tag]):
                     p["lanes"], p["lanes_source"] = max(1, _first_int(w["tags"][lanes_tag]) or 1), f"tag:{lanes_tag}"
-                links.append({"id": f"w{wid}_{seg}{'f' if d == 'forward' else 'r'}", "from_key": f, "to_key": t, "geometry": [list(q) for q in geom],
+                extra = {"bridge": True} if w["tags"].get("bridge") not in (None, "no") else {}
+                links.append({**extra, "id": f"w{tag}_{seg}{'f' if d == 'forward' else 'r'}", "from_key": f, "to_key": t, "geometry": [list(q) for q in geom],
                               "length_m": length, "highway": hw, "name": str(w["tags"].get("name", "")), "osm_way": wid,
                               "lanes": p["lanes"], "lanes_source": p["lanes_source"], "free_speed_mps": p["free_speed_mps"], "speed_source": p["speed_source"],
                               "capacity_pcu_per_hour_per_lane": p["capacity_pcu_per_hour_per_lane"],
@@ -467,9 +604,21 @@ def ctm_inputs(roads: Mapping[str, Any], plans: Mapping[str, Any] | None = None)
 
 
 # --------------------------------------------------------------------------------------------------- buildings
-def extract_buildings(raw: Mapping[str, Any], *, max_buildings: int | None = None) -> list[dict[str, Any]]:
-    """Footprints (closed ways with ``building``): ``height_m`` from ``height``, else ``building:levels`` x 3.2 m, else the class default;
-    the source is recorded in ``height_source``."""
+def _assumed_floors(wid: int) -> int:
+    """A storey count drawn from ``_ASSUMED_FLOORS`` by a hash of the OSM id: the same building always gets the same value."""
+    u = ((int(wid) * 2654435761) & 0xFFFFFFFF) / 2**32
+    acc = 0.0
+    for floors, share in _ASSUMED_FLOORS:
+        acc += share
+        if u < acc:
+            return floors
+    return _ASSUMED_FLOORS[-1][0]
+
+
+def extract_buildings(raw: Mapping[str, Any], *, max_buildings: int | None = None, clip_box: Box | None = None, assume_floors: bool = False) -> list[dict[str, Any]]:
+    """Footprints (closed ways with ``building``): ``height_m`` from ``height``, else ``building:levels`` x 3.2 m, else the class default
+    (or, with ``assume_floors``, an assumed 2-5 storeys for untagged ``yes`` / ``house`` / ``residential`` footprints);
+    the source is recorded in ``height_source``.  With ``clip_box`` only footprints whose centroid lies inside are kept."""
     out: list[dict[str, Any]] = []
     for wid, w in sorted(raw["ways"].items()):
         b = w["tags"].get("building")
@@ -479,9 +628,13 @@ def extract_buildings(raw: Mapping[str, Any], *, max_buildings: int | None = Non
         if len(xy) < 4 or math.hypot(xy[0][0] - xy[-1][0], xy[0][1] - xy[-1][1]) > 0.5:
             continue
         poly = [list(p) for p in xy[:-1]]
-        area = 0.5 * abs(math.fsum(a[0] * c[1] - c[0] * a[1] for a, c in zip(poly, poly[1:] + poly[:1])))
+        area = _ring_area(poly)
         if area < 1.0:
             continue
+        if clip_box is not None:
+            cx, cy = math.fsum(p[0] for p in poly) / len(poly), math.fsum(p[1] for p in poly) / len(poly)
+            if not (clip_box[0] <= cx <= clip_box[2] and clip_box[1] <= cy <= clip_box[3]):
+                continue
         h, src = None, ""
         if "height" in w["tags"]:
             m = re.match(r"\s*(\d+(?:\.\d+)?)", str(w["tags"]["height"]))
@@ -491,6 +644,8 @@ def extract_buildings(raw: Mapping[str, Any], *, max_buildings: int | None = Non
             lv = _first_int(w["tags"]["building:levels"])
             if lv and lv > 0:
                 h, src = lv * _FLOOR_HEIGHT_M, "tag:building:levels"
+        if h is None and assume_floors and str(b) in ("yes", "house", "residential"):
+            h, src = _assumed_floors(wid) * _FLOOR_HEIGHT_M, "assumed:2-5-floors"
         if h is None:
             h, src = _BUILDING_DEFAULT_HEIGHT_M.get(str(b), _BUILDING_DEFAULT_HEIGHT_M["yes"]), "class-default"
         out.append({"id": wid, "xy": poly, "height_m": h, "height_source": src, "building": str(b), "area_m2": area, "name": str(w["tags"].get("name", ""))})
@@ -500,17 +655,156 @@ def extract_buildings(raw: Mapping[str, Any], *, max_buildings: int | None = Non
 
 
 # ------------------------------------------------------------------------------------------------------- water
-def extract_water(raw: Mapping[str, Any]) -> dict[str, list[Any]]:
-    areas, lines = [], []
+def _water_kind(tags: Mapping[str, Any]) -> str:
+    w = str(tags.get("water", "")).lower()
+    if w in _WATER_KINDS:
+        return w
+    if tags.get("waterway") == "riverbank":
+        return "river"
+    if tags.get("landuse") == "reservoir":
+        return "reservoir"
+    name = unicodedata.normalize("NFC", str(tags.get("name", "")))
+    if re.search(r"(?i)\bsông\b|\briver\b", name):
+        return "river"
+    if re.search(r"(?i)\bhồ\b|\blake\b", name):
+        return "lake"
+    return "water"
+
+
+def _decorative_water(tags: Mapping[str, Any]) -> bool:
+    return tags.get("amenity") == "fountain" or str(tags.get("water", "")) in ("fountain", "swimming_pool") or "fountain" in tags
+
+
+def _is_water_area(tags: Mapping[str, Any]) -> bool:
+    return (tags.get("natural") == "water" or tags.get("waterway") == "riverbank" or tags.get("landuse") == "reservoir") and not _decorative_water(tags)
+
+
+def _assemble_rings(segments: Sequence[Sequence[Sequence[float]]], tol_m: float = 0.5) -> tuple[list[list[tuple[float, float]]], int]:
+    """Join open polylines end to end into closed rings; returns ``(rings without the closing duplicate, number of unclosed chains)``."""
+    def same(a: Sequence[float], b: Sequence[float]) -> bool:
+        return math.hypot(a[0] - b[0], a[1] - b[1]) <= tol_m
+
+    rest = [[(p[0], p[1]) for p in seg] for seg in segments if len(seg) >= 2]
+    rings: list[list[tuple[float, float]]] = []
+    unclosed = 0
+    while rest:
+        ring = rest.pop(0)
+        grown = True
+        while grown and not (len(ring) >= 4 and same(ring[0], ring[-1])):
+            grown = False
+            for i, seg in enumerate(rest):
+                if same(ring[-1], seg[0]):
+                    ring = ring + seg[1:]
+                elif same(ring[-1], seg[-1]):
+                    ring = ring + seg[::-1][1:]
+                elif same(ring[0], seg[-1]):
+                    ring = seg[:-1] + ring
+                elif same(ring[0], seg[0]):
+                    ring = seg[::-1][:-1] + ring
+                else:
+                    continue
+                rest.pop(i)
+                grown = True
+                break
+        if len(ring) >= 4 and same(ring[0], ring[-1]):
+            rings.append(ring[:-1])
+        else:
+            unclosed += 1
+    return rings, unclosed
+
+
+def extract_water(raw: Mapping[str, Any], *, clip_box: Box | None = None, report: dict[str, int] | None = None) -> dict[str, list[Any]]:
+    """Water polygons (closed ways and ``multipolygon`` relations; inner rings become ``holes``, i.e. islands) and waterway lines.
+
+    Every area has a ``kind`` (river / lake / pond / basin / ... / water).  Decorative water (fountains, pools) is left out.  Unclosed
+    relation chains are counted in ``report``, never closed by guessing.  With ``clip_box`` polygons and lines are cut to the box.
+    """
+    report = report if report is not None else {}
+    areas: list[dict[str, Any]] = []
+    lines: list[dict[str, Any]] = []
+
+    def add(oid: int, outer: list[tuple[float, float]], holes: list[list[tuple[float, float]]], tags: Mapping[str, Any]) -> None:
+        if clip_box is not None:
+            outer = _clip_ring(outer, clip_box)
+            holes = [h for h in (_clip_ring(h, clip_box) for h in holes) if len(h) >= 3 and _ring_area(h) >= 1.0]
+        if len(outer) < 3 or _ring_area(outer) < 1.0:
+            return
+        areas.append({"id": oid, "xy": [list(p) for p in outer], "holes": [[list(p) for p in h] for h in holes],
+                      "name": str(tags.get("name", "")), "kind": _water_kind(tags)})
+
+    for r in sorted(raw["relations"], key=lambda r: r["id"]):
+        t = r["tags"]
+        if t.get("type") != "multipolygon" or not _is_water_area(t):
+            continue
+        ways = [m for m in r["members"] if m["type"] == "way" and m["xy"]]
+        outers, bad_o = _assemble_rings([m["xy"] for m in ways if m["role"] in ("outer", "")])
+        inners, bad_i = _assemble_rings([m["xy"] for m in ways if m["role"] == "inner"])
+        if bad_o + bad_i:
+            report["unclosed-water-chains"] = report.get("unclosed-water-chains", 0) + bad_o + bad_i
+        for k, outer in enumerate(outers):
+            add(r["id"] * 100 + k, outer, [h for h in inners if _in_ring(h[0], outer)], t)
+
     for wid, w in sorted(raw["ways"].items()):
         t = w["tags"]
         xy = w["xy"]
         closed = len(xy) >= 4 and math.hypot(xy[0][0] - xy[-1][0], xy[0][1] - xy[-1][1]) < 0.5
-        if (t.get("natural") == "water" or t.get("waterway") == "riverbank" or t.get("landuse") == "reservoir") and closed:
-            areas.append({"id": wid, "xy": [list(p) for p in xy[:-1]], "name": str(t.get("name", ""))})
+        if _is_water_area(t) and closed:
+            add(wid, [(p[0], p[1]) for p in xy[:-1]], [], t)
         elif t.get("waterway") in ("river", "canal", "stream"):
-            lines.append({"id": wid, "xy": [list(p) for p in xy], "name": str(t.get("name", "")), "kind": t["waterway"]})
+            parts = [list(xy)] if clip_box is None else [part for part, _ in _clip_way(xy, [None] * len(xy), clip_box)]
+            for k, part in enumerate(parts):
+                lines.append({"id": wid if k == 0 else wid * 100 + k, "xy": [list(p) for p in part], "name": str(t.get("name", "")), "kind": t["waterway"]})
     return {"areas": areas, "lines": lines}
+
+
+# ------------------------------------------------------------------------------------------------ bridges, paths
+def extract_bridges(raw: Mapping[str, Any], *, clip_box: Box | None = None) -> list[dict[str, Any]]:
+    """Road and foot bridges (``bridge`` tag) as polylines, for the viewer to draw above the water."""
+    out: list[dict[str, Any]] = []
+    for wid, w in sorted(raw["ways"].items()):
+        t = w["tags"]
+        hw = t.get("highway")
+        if t.get("bridge") in (None, "no") or not hw:
+            continue
+        kind = "road" if hw in ROAD_CLASSES else "foot"
+        parts = [list(w["xy"])] if clip_box is None else [part for part, _ in _clip_way(w["xy"], [None] * len(w["xy"]), clip_box)]
+        for k, part in enumerate(parts):
+            out.append({"id": wid if k == 0 else wid * 100 + k, "xy": [list(p) for p in part], "name": str(t.get("name", "")), "kind": kind, "highway": str(hw)})
+    return out
+
+
+def extract_streets(raw: Mapping[str, Any], *, clip_box: Box | None = None) -> list[dict[str, Any]]:
+    """Road ways as mapped (``lanes`` per direction, ``oneway``), so the picture keeps streets whose short links were merged in the graph.
+    One-way geometry is oriented in the direction of travel."""
+    out: list[dict[str, Any]] = []
+    for wid, w in sorted(raw["ways"].items()):
+        t = w["tags"]
+        hw = t.get("highway")
+        if hw not in ROAD_CLASSES or t.get("tunnel") not in (None, "no"):
+            continue
+        direction = _direction(t, hw)
+        oneway = direction != "both"
+        lanes = road_class_params(hw, t, oneway=oneway)["lanes"]
+        xy = list(w["xy"])[::-1] if direction == "reverse" else list(w["xy"])
+        parts = [xy] if clip_box is None else [part for part, _ in _clip_way(xy, [None] * len(xy), clip_box)]
+        for k, part in enumerate(parts):
+            out.append({"id": wid if k == 0 else wid * 100 + k, "xy": [list(p) for p in part], "lanes": lanes, "oneway": oneway, "highway": str(hw),
+                        "name": str(t.get("name", "")), "bridge": t.get("bridge") not in (None, "no")})
+    return out
+
+
+def extract_paths(raw: Mapping[str, Any], *, clip_box: Box | None = None) -> list[dict[str, Any]]:
+    """Footways, paths, steps and service alleys: drawn by the viewer, not part of the traffic graph."""
+    out: list[dict[str, Any]] = []
+    for wid, w in sorted(raw["ways"].items()):
+        t = w["tags"]
+        hw = t.get("highway")
+        if hw not in _PATH_CLASSES or t.get("bridge") not in (None, "no") or t.get("tunnel") not in (None, "no"):
+            continue
+        parts = [list(w["xy"])] if clip_box is None else [part for part, _ in _clip_way(w["xy"], [None] * len(w["xy"]), clip_box)]
+        for k, part in enumerate(parts):
+            out.append({"id": wid if k == 0 else wid * 100 + k, "xy": [list(p) for p in part], "kind": str(hw)})
+    return out
 
 
 # -------------------------------------------------------------------------------------------------------- metro
@@ -568,8 +862,11 @@ def extract_metro(raw: Mapping[str, Any], *, station_snap_m: float = 80.0) -> li
     station_nodes = [(nid, n) for nid, n in raw["nodes"].items() if n["tags"].get("railway") == "station" or n["tags"].get("station") in _METRO_ROUTES]
     groups: dict[str, dict[str, Any]] = {}
     for r in raw["relations"]:
-        if r["tags"].get("route") not in _METRO_ROUTES:
+        t = r["tags"]
+        if t.get("route") not in _METRO_ROUTES:
             continue
+        if {str(t.get("railway")), str(t.get("state")), str(t.get("construction:route")), str(t.get("proposed:route"))} & _NOT_OPERATING:
+            continue  # not built yet (or closed): never run trains on it
         polys = [m["xy"] for m in r["members"] if m["type"] == "way" and m["xy"] and m["role"] in ("", "forward", "backward")]
         refs = [m["ref"] for m in r["members"] if m["type"] == "way" and m["xy"] and m["role"] in ("", "forward", "backward")]
         key = str(r["tags"].get("ref") or r["tags"].get("name") or r["id"])
@@ -620,31 +917,78 @@ def extract_metro(raw: Mapping[str, Any], *, station_snap_m: float = 80.0) -> li
 
 
 # ------------------------------------------------------------------------------------------------------ bundle
-def build_city(data: Mapping[str, Any], *, bbox: Sequence[float] | None = None, dt_s: float = 5.0, max_buildings: int | None = None, source: str = "overpass-api") -> dict[str, Any]:
-    """One JSON-serialisable bundle: projection, road graph, metro, buildings, water, and an audit of what was skipped/simplified."""
+def _rounded(obj: Any, digits: int) -> Any:
+    if isinstance(obj, float):
+        return round(obj, digits)
+    if isinstance(obj, dict):
+        return {k: _rounded(v, digits) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_rounded(v, digits) for v in obj]
+    return obj
+
+
+def build_city(data: Mapping[str, Any], *, bbox: Sequence[float] | None = None, dt_s: float = 5.0, max_buildings: int | None = None, source: str = "overpass-api",
+               clip: bool = False, assume_floors: bool = False, digits: int | None = None) -> dict[str, Any]:
+    """One JSON-serialisable bundle: projection, road graph, metro, buildings, water, and an audit of what was skipped/simplified.
+
+    ``clip`` cuts roads, buildings and water to ``bbox`` and makes the bbox the model extent.  ``assume_floors`` gives untagged houses an
+    assumed height (see ``extract_buildings``).  ``digits`` rounds every coordinate / number to that many decimals to shrink the file.
+    """
     raw = parse_overpass(data, bbox=bbox)
-    roads = build_road_graph(raw, dt_s=dt_s)
+    box: Box | None = None
+    if clip:
+        if bbox is None:
+            raise ValueError("clip needs a bbox (south, west, north, east)")
+        x0, y0 = raw["projection"].forward(bbox[0], bbox[1])
+        x1, y1 = raw["projection"].forward(bbox[2], bbox[3])
+        box = (x0, y0, x1, y1)
+    roads = build_road_graph(raw, dt_s=dt_s, clip_box=box)
     roads["signal_plans"] = signal_plans(roads)
     metro = extract_metro(raw)
-    buildings = extract_buildings(raw, max_buildings=max_buildings)
-    water = extract_water(raw)
-    xs = [p[0] for n in roads["nodes"] for p in (n["xy"],)] or [0.0]
-    ys = [p[1] for n in roads["nodes"] for p in (n["xy"],)] or [0.0]
-    return {
+    buildings = extract_buildings(raw, max_buildings=max_buildings, clip_box=box, assume_floors=assume_floors)
+    water_report: dict[str, int] = {}
+    water = extract_water(raw, clip_box=box, report=water_report)
+    bridges = extract_bridges(raw, clip_box=box)
+    paths = extract_paths(raw, clip_box=box)
+    streets = extract_streets(raw, clip_box=box)
+    if box is not None:
+        extent = list(box)
+    else:
+        xs = [n["xy"][0] for n in roads["nodes"]] or [0.0]
+        ys = [n["xy"][1] for n in roads["nodes"]] or [0.0]
+        extent = [min(xs), min(ys), max(xs), max(ys)]
+    height_sources: dict[str, int] = defaultdict(int)
+    for b in buildings:
+        height_sources[b["height_source"]] += 1
+    meta: dict[str, Any] = {
+        "skipped_elements": {**raw["skipped"], **water_report},
+        "simplifications": roads["report"],
+        "counts": {"nodes": len(roads["nodes"]), "links": len(roads["links"]), "signals": len(roads["signal_plans"]), "metro_lines": len(metro), "buildings": len(buildings),
+                   "water_areas": len(water["areas"]), "water_lines": len(water["lines"]), "bridges": len(bridges), "paths": len(paths), "streets": len(streets)},
+        "height_sources": dict(sorted(height_sources.items())),
+        "defaults": "lanes/speed/capacity/jam density/building heights not given by tags come from the named class tables (label U); see *_source fields",
+    }
+    stamp = (data.get("osm3s") or {}).get("timestamp_osm_base") if isinstance(data.get("osm3s"), Mapping) else None
+    if source.startswith("openstreetmap"):
+        meta["attribution"] = OSM_ATTRIBUTION
+    if isinstance(stamp, str):
+        meta["osm_timestamp"] = stamp
+    bundle = {
         "schema": "hanoi-city-bundle/1",
         "source": source,
         "projection": raw["projection"].to_dict(),
         "bbox_ll": list(bbox) if bbox is not None else None,
-        "extent_m": [min(xs), min(ys), max(xs), max(ys)],
+        "extent_m": extent,
         "roads": roads,
         "metro": metro,
         "buildings": buildings,
         "water": water,
-        "meta": {
-            "skipped_elements": raw["skipped"],
-            "simplifications": roads["report"],
-            "counts": {"nodes": len(roads["nodes"]), "links": len(roads["links"]), "signals": len(roads["signal_plans"]), "metro_lines": len(metro), "buildings": len(buildings),
-                       "water_areas": len(water["areas"]), "water_lines": len(water["lines"])},
-            "defaults": "lanes/speed/capacity/jam density/building heights not given by tags come from the named class tables (label U); see *_source fields",
-        },
+        "bridges": bridges,
+        "paths": paths,
+        "streets": streets,
+        "meta": meta,
     }
+    if digits is not None:
+        keep = {"projection": bundle["projection"], "bbox_ll": bundle["bbox_ll"]}  # geographic numbers stay exact
+        bundle = {**_rounded(bundle, digits), **keep}
+    return bundle

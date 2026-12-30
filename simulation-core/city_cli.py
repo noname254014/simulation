@@ -1,7 +1,7 @@
 """Command line for the Hanoi city pipeline:  fetch OSM -> build city bundle -> run scenarios -> replay files for the 3-D viewer.
 
     python city_cli.py fetch  --out hanoi_overpass.json [--bbox S,W,N,E]            (needs Internet; the development sandbox has none)
-    python city_cli.py build  --osm hanoi_overpass.json --out city.json [--bbox S,W,N,E]
+    python city_cli.py build  --osm hanoi_overpass.json [more.json ...] --out city.json [--bbox S,W,N,E] [--clip] [--assume-floors] [--compact]
     python city_cli.py build  --synthetic --out city.json                            (SYNTHETIC fixture, not Hanoi)
     python city_cli.py run    --city city.json --scenario typhoon --out replay_typhoon.json [--duration 3600]
     python city_cli.py all    (--osm FILE | --synthetic) --out-dir DIR              (city.json + one replay per preset + index.json)
@@ -69,9 +69,13 @@ def _load_city(args: argparse.Namespace) -> dict[str, Any]:
     if getattr(args, "city", None):
         with open(args.city, encoding="utf-8") as f:
             return json.load(f)
-    with open(args.osm, encoding="utf-8") as f:
-        doc = json.load(f)
-    return hanoi_osm.build_city(doc, bbox=_bbox(args.bbox), source="openstreetmap-overpass")
+    docs = []
+    for path in args.osm:
+        with open(path, encoding="utf-8") as f:
+            docs.append(json.load(f))
+    doc = docs[0] if len(docs) == 1 else hanoi_osm.merge_overpass(docs)
+    return hanoi_osm.build_city(doc, bbox=_bbox(args.bbox), source="openstreetmap-overpass", clip=getattr(args, "clip", False), dt_s=getattr(args, "dt", 5.0),
+                                assume_floors=getattr(args, "assume_floors", False), digits=1 if getattr(args, "compact", False) else None)
 
 
 def _write(path: str, obj: Any) -> int:
@@ -89,9 +93,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     f.add_argument("--out", required=True)
     f.add_argument("--bbox")
     b = sub.add_parser("build")
-    b.add_argument("--osm")
+    b.add_argument("--osm", nargs="+", help="one or more Overpass JSON files (merged by element id)")
     b.add_argument("--synthetic", action="store_true")
     b.add_argument("--bbox")
+    b.add_argument("--clip", action="store_true", help="cut roads, buildings and water to --bbox")
+    b.add_argument("--assume-floors", action="store_true", help="give untagged houses an assumed 2-5 storeys (labelled in height_source)")
+    b.add_argument("--compact", action="store_true", help="round coordinates to 0.1 m")
+    b.add_argument("--dt", type=float, default=5.0, help="time step the link length must hold (s); the Python CTM needs its own dt (5), the live viewer can use 1")
     b.add_argument("--out", required=True)
     r = sub.add_parser("run")
     r.add_argument("--city", required=True)
@@ -99,7 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     r.add_argument("--duration", type=float)
     r.add_argument("--out", required=True)
     a = sub.add_parser("all")
-    a.add_argument("--osm")
+    a.add_argument("--osm", nargs="+")
     a.add_argument("--synthetic", action="store_true")
     a.add_argument("--bbox")
     a.add_argument("--out-dir", required=True)

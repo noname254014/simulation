@@ -230,6 +230,107 @@ def test_water_areas_and_lines() -> None:
     assert [a["name"] for a in w["areas"]] == ["Hồ"] and [l["kind"] for l in w["lines"]] == ["river"]
 
 
+# ------------------------------------------------------------------------------------------------ real maps: merge, clip
+def box_ll(x0, y0, x1, y1):
+    """(south, west, north, east) of a box given in the test projection's metres."""
+    (s, w), (n, e) = PROJ.inverse(x0, y0), PROJ.inverse(x1, y1)
+    return (s, w, n, e)
+
+
+def test_merge_overpass_keeps_each_element_once_and_the_newest_stamp() -> None:
+    a = {"elements": [way(1, [(0, 0), (10, 0)], {"highway": "primary"})], "osm3s": {"timestamp_osm_base": "2026-01-02T00:00:00Z"}}
+    b = {"elements": [way(1, [(0, 0), (99, 0)], {"highway": "primary"}), way(2, [(0, 1), (10, 1)], {})], "osm3s": {"timestamp_osm_base": "2026-03-04T00:00:00Z"}}
+    m = ho.merge_overpass([a, b])
+    assert [e["id"] for e in m["elements"]] == [1, 2]
+    assert m["elements"][0] is a["elements"][0]  # first occurrence wins
+    assert m["osm3s"]["timestamp_osm_base"] == "2026-03-04T00:00:00Z"
+    with pytest.raises(ValueError):
+        ho.merge_overpass([a, {"nope": 1}])
+
+
+def test_clip_way_splits_runs_and_marks_cut_points() -> None:
+    box = (0.0, 0.0, 100.0, 100.0)
+    # leaves on the right and comes back: two runs; points on the boundary have no node id
+    xy = [(10.0, 10.0), (150.0, 10.0), (150.0, 50.0), (10.0, 50.0)]
+    runs = ho._clip_way(xy, [1, 2, 3, 4], box)
+    assert [r[1] for r in runs] == [[1, None], [None, 4]]
+    assert runs[0][0] == [(10.0, 10.0), pytest.approx((100.0, 10.0))]
+    assert runs[1][0] == [pytest.approx((100.0, 50.0)), (10.0, 50.0)]
+    assert ho._clip_way([(200.0, 0.0), (300.0, 0.0)], [1, 2], box) == []
+    ring = ho._clip_ring([(-50, -50), (50, -50), (50, 50), (-50, 50)], box)
+    assert ho._ring_area(ring) == pytest.approx(2500.0)
+
+
+def test_road_graph_clip_box_and_bridge_flag() -> None:
+    els = [way(1, [(-300, 0), (300, 0)], {"highway": "primary"}),
+           way(2, [(0, 0), (0, 200)], {"highway": "primary", "bridge": "yes"}, ids=[5000, 5001]),
+           way(3, [(0, -200), (0, 0)], {"highway": "primary"}, ids=[5002, 5000])]
+    g = graph(*els, dt_s=1.0, keep_largest_scc=False, clip_box=(-100.0, -100.0, 100.0, 100.0))
+    xy = [p for l in g["links"] for p in l["geometry"]]
+    assert xy and all(-100.5 <= x <= 100.5 and -100.5 <= y <= 100.5 for x, y in xy)
+    assert any(l.get("bridge") for l in g["links"]) and not all(l.get("bridge") for l in g["links"])
+
+
+def test_assumed_floors_only_fill_untagged_houses_and_are_stable() -> None:
+    els = [way(i, rect(30 * i, 0, 10, 10), {"building": "yes"}) for i in range(1, 41)]
+    els += [way(41, rect(0, 100, 10, 10), {"building": "apartments"}),
+            way(42, rect(30, 100, 10, 10), {"building": "yes", "building:levels": "7"})]
+    raw = ho.parse_overpass(doc(*els), PROJ)
+    a = {x["id"]: x for x in ho.extract_buildings(raw, assume_floors=True)}
+    assert a == {x["id"]: x for x in ho.extract_buildings(raw, assume_floors=True)}
+    storeys = {round(a[i]["height_m"] / 3.2) for i in range(1, 41)}
+    assert storeys <= {2, 3, 4, 5} and len(storeys) > 1
+    assert all(a[i]["height_source"] == "assumed:2-5-floors" for i in range(1, 41))
+    assert a[41]["height_source"] == "class-default" and a[42]["height_source"] == "tag:building:levels"
+
+
+def relation(rid, members, tags):
+    return {"type": "relation", "id": rid, "tags": tags,
+            "members": [{"type": "way", "ref": rid * 10 + k, "role": role, "geometry": [pt(*p) for p in pts]} for k, (role, pts) in enumerate(members)]}
+
+
+def test_multipolygon_water_with_an_island_and_unclosed_chains_are_reported() -> None:
+    lake = relation(7, [("outer", [(0, 0), (100, 0), (100, 100)]), ("outer", [(100, 100), (0, 100), (0, 0)]),
+                        ("inner", rect(40, 40, 10, 10))], {"type": "multipolygon", "natural": "water", "name": "Hồ Gươm"})
+    broken = relation(8, [("outer", [(300, 0), (400, 0), (400, 90)])], {"type": "multipolygon", "natural": "water"})
+    fountain = way(9, rect(500, 0, 5, 5), {"natural": "water", "amenity": "fountain"})
+    report: dict[str, int] = {}
+    w = ho.extract_water(ho.parse_overpass(doc(lake, broken, fountain), PROJ), report=report)
+    assert [(a["name"], a["kind"], len(a["holes"])) for a in w["areas"]] == [("Hồ Gươm", "lake", 1)]
+    assert ho._ring_area(w["areas"][0]["xy"]) == pytest.approx(10000.0, rel=1e-3)
+    assert report == {"unclosed-water-chains": 1}
+    clipped = ho.extract_water(ho.parse_overpass(doc(lake), PROJ), clip_box=(0.0, 0.0, 50.0, 100.0))
+    assert ho._ring_area(clipped["areas"][0]["xy"]) == pytest.approx(5000.0, rel=1e-3)
+
+
+def test_streets_point_in_the_direction_of_travel_and_paths_stay_out_of_the_graph() -> None:
+    els = [way(1, [(0, 0), (90, 0)], {"highway": "residential", "oneway": "-1", "name": "Ngược"}),
+           way(2, [(0, 10), (90, 10)], {"highway": "footway"}),
+           way(3, [(0, 20), (90, 20)], {"highway": "primary", "bridge": "yes", "name": "Cầu"})]
+    raw = ho.parse_overpass(doc(*els), PROJ)
+    streets = {s["name"]: s for s in ho.extract_streets(raw)}
+    assert streets["Ngược"]["oneway"] and streets["Ngược"]["xy"][0][0] == pytest.approx(90.0, abs=1e-3)
+    assert streets["Cầu"]["bridge"] and set(streets) == {"Ngược", "Cầu"}
+    assert [p["kind"] for p in ho.extract_paths(raw)] == ["footway"]
+    assert [(b["name"], b["kind"]) for b in ho.extract_bridges(raw)] == [("Cầu", "road")]
+
+
+def test_build_city_clips_to_the_bbox_and_credits_openstreetmap() -> None:
+    els = [way(1, [(-500, 0), (500, 0)], {"highway": "primary"}), way(2, rect(0, 10, 10, 10), {"building": "yes"}),
+           way(3, rect(900, 900, 10, 10), {"building": "yes"})]
+    data = {**doc(*els), "osm3s": {"timestamp_osm_base": "2026-12-29T18:31:17Z"}}
+    bbox = box_ll(-200, -200, 200, 200)
+    b = ho.build_city(data, bbox=bbox, dt_s=1.0, source="openstreetmap-test", clip=True, assume_floors=True, digits=1)
+    x0, y0, x1, y1 = b["extent_m"]
+    assert (x1 - x0, y1 - y0) == (pytest.approx(400, abs=1), pytest.approx(400, abs=1))
+    assert b["meta"]["attribution"] == ho.OSM_ATTRIBUTION and b["meta"]["osm_timestamp"] == "2026-12-29T18:31:17Z"
+    assert [x["id"] for x in b["buildings"]] == [2]  # the far building is outside the box
+    assert all(abs(v * 10 - round(v * 10)) < 1e-6 for p in b["buildings"][0]["xy"] for v in p)
+    json.dumps(b)
+    with pytest.raises(ValueError):
+        ho.build_city(data, clip=True)
+
+
 # ----------------------------------------------------------------------------------------------------- metro
 def metro_fixture(order=(0, 1), *, relation=True, far_way=False):
     a = way(1, [(-600, 0), (-300, 0), (0, 0)], {"railway": "light_rail", "bridge": "yes", "layer": "1", "ref": "S"})
