@@ -170,7 +170,13 @@ export class LiveBuildings {
   private rubbleDone = 0;
   private rubbleN = 0;
 
-  constructor(world: World, structures: Structures, surface: Surface) {
+  /** `skip`: buildings drawn elsewhere (landmark models); `tankShare`: share of low roofs with a water tank. */
+  private readonly skip: ReadonlySet<number>;
+  private readonly tankShare: number;
+
+  constructor(world: World, structures: Structures, surface: Surface, opts: { skip?: ReadonlySet<number>; tankShare?: number } = {}) {
+    this.skip = opts.skip ?? new Set();
+    this.tankShare = opts.tankShare ?? 0.45;
     this.world = world;
     this.structures = structures;
     this.surface = surface;
@@ -228,7 +234,7 @@ export class LiveBuildings {
     const tankPos = tankGeo.getAttribute("position");
     this.world.buildings.forEach((b, bi) => {
       const ring = b.poly;
-      if (ring.length < 3) return;
+      if (ring.length < 3 || this.skip.has(bi)) return;
       const hgt = b.height;
       const tint = WALLS[Math.floor(hash01(b.id) * WALLS.length)]!;
       const low = hgt < 17;
@@ -266,7 +272,7 @@ export class LiveBuildings {
         }
       }
       // water tank, off the centre of a flat roof
-      if (hgt < 40 && hash01(b.id * 5 + 9) < 0.45) {
+      if (hgt < 40 && hash01(b.id * 5 + 9) < this.tankShare) {
         const p0 = ring[0]!;
         const tx = b.cx + (p0[0] - b.cx) * 0.45;
         const tz = -(b.cy + (p0[1] - b.cy) * 0.45);

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { CameraMode } from "../../lib/hanoiCity/CityScene";
+import { isOsmBundle } from "../../lib/hanoiCity/types";
 import type { LiveApp } from "../../lib/hanoiLive/app/LiveApp";
 import { fmt, fmtClock, fmtDur } from "./common";
 
@@ -11,18 +12,42 @@ const CAMERAS: { id: CameraMode; label: string }[] = [
   { id: "follow", label: "Theo tàu" },
 ];
 
-export function CityTab({ app }: { app: LiveApp }) {
+export type DatasetId = "osm" | "synthetic";
+export const DATASETS: Record<DatasetId, { file: string; label: string }> = {
+  osm: { file: "hanoi_real.json", label: "Phố thật quanh Hồ Gươm (OSM)" },
+  synthetic: { file: "city.json", label: "Thành phố tổng hợp (thử nghiệm)" },
+};
+
+export function CityTab({ app, dataset, onDataset }: { app: LiveApp; dataset: DatasetId; onDataset: (d: DatasetId) => void }) {
   const [cam, setCam] = useState<CameraMode>("orbit");
   const [, force] = useState(0);
   const r = app.renderer;
   const e = app.engine;
   const s = app.stats;
   const c = e.world.buildings.length;
+  const b = e.world.bundle;
+  const heights = b.meta.height_sources ?? {};
+  const assumed = Object.entries(heights).filter(([k]) => !k.startsWith("tag:")).reduce((n, [, v]) => n + v, 0);
+  const date = b.meta.osm_timestamp ? new Date(b.meta.osm_timestamp).toLocaleDateString("vi-VN") : "";
   return (
     <div>
-      <p className="hc-banner">
-        Bản đồ là <b>thành phố tổng hợp (synthetic)</b> {c} tòa nhà, {e.world.links.length} đoạn đường, {e.world.metro.length} tuyến metro — chưa phải dữ liệu OSM thật của Hà Nội; DEM địa hình cũng là tổng hợp. Mọi hằng số vật lý / hành vi nhãn U (hợp lý, chưa hiệu chỉnh).
-      </p>
+      <label className="hc-select">
+        <span>Dữ liệu bản đồ</span>
+        <select value={dataset} onChange={(ev) => onDataset(ev.target.value as DatasetId)}>
+          {Object.entries(DATASETS).map(([id, d]) => (
+            <option key={id} value={id}>{d.label}</option>
+          ))}
+        </select>
+      </label>
+      {isOsmBundle(b) ? (
+        <p className="hc-banner">
+          Phố, ngõ, nhà, hồ, sông và cầu lấy từ <b>{b.meta.attribution ?? "© OpenStreetMap contributors"}</b>{date && ` (dữ liệu ngày ${date})`}: {fmt(c, 0)} tòa nhà, {e.world.links.length} đoạn đường xe chạy. Chiều cao: {fmt(c - assumed, 0)} nhà theo thẻ OSM, {fmt(assumed, 0)} nhà <b>giả định</b>. <b>Không có dữ liệu độ cao mặt đất</b> (mặt phẳng và đê giả định). Mô hình địa danh là hình minh hoạ; người và xe là mô hình chưa hiệu chỉnh.
+        </p>
+      ) : (
+        <p className="hc-banner">
+          Bản đồ là <b>thành phố tổng hợp (synthetic)</b> {c} tòa nhà, {e.world.links.length} đoạn đường, {e.world.metro.length} tuyến metro — không phải Hà Nội thật; địa hình cũng là tổng hợp. Mọi hằng số vật lý / hành vi nhãn U (hợp lý, chưa hiệu chỉnh).
+        </p>
+      )}
       <div className="hc-kpis">
         <div className="hc-kpi"><small>Giờ trong ngày</small><b>{fmtClock(s.hour)}</b></div>
         <div className="hc-kpi"><small>Thời gian mô phỏng</small><b>{fmtDur(s.simTime)}</b></div>

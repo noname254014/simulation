@@ -237,8 +237,9 @@ export function buildBuildings(bs: Building[]): THREE.BufferGeometry {
 }
 
 // -------------------------------------------------------------------------------------------------------- water
-export function waterAreaGeometry(xy: [number, number][]): THREE.BufferGeometry {
+export function waterAreaGeometry(xy: [number, number][], holes: [number, number][][] = []): THREE.BufferGeometry {
   const shape = new THREE.Shape(xy.map((p) => new THREE.Vector2(p[0], p[1])));
+  for (const h of holes) if (h.length >= 3) shape.holes.push(new THREE.Path(h.map((p) => new THREE.Vector2(p[0], p[1]))));
   const g = new THREE.ShapeGeometry(shape);
   g.rotateX(-Math.PI / 2); // (x, y, 0) -> (x, 0, -y)
   return g;

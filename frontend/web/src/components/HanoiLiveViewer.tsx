@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import "../hanoiCity.css";
 import "../hanoiLive.css";
-import type { CityBundle } from "../lib/hanoiCity/types";
+import { isOsmBundle, type CityBundle } from "../lib/hanoiCity/types";
 import { LiveApp } from "../lib/hanoiLive/app/LiveApp";
 import type { ViewInsets } from "../lib/hanoiLive/render/LiveRenderer";
 import { THRESHOLDS_M } from "../lib/hanoiLive/ensemble/aggregate";
 import { DEPTH_CLASSES, PROB_CLASSES } from "../lib/hanoiLive/render/theme";
 import { AiTab } from "./hanoiLive/AiTab";
-import { CityTab } from "./hanoiLive/CityTab";
+import { CityTab, DATASETS, type DatasetId } from "./hanoiLive/CityTab";
 import { fmtClock, fmtDur, useTick } from "./hanoiLive/common";
 import { EnsembleTab } from "./hanoiLive/EnsembleTab";
 import { MonitorPanel } from "./hanoiLive/MonitorPanel";
@@ -47,8 +47,11 @@ function panelInsets(root: HTMLElement, canvas: HTMLCanvasElement): ViewInsets {
   return out;
 }
 
+/** `?city=synthetic` keeps the synthetic test city; the default is the city built from OpenStreetMap. */
+const initialDataset = (): DatasetId => (new URLSearchParams(location.search).get("city") === "synthetic" ? "synthetic" : "osm");
+
 interface Props {
-  /** URL prefix that serves city.json and orchestrator_weights.json */
+  /** URL prefix that serves city.json, hanoi_real.json and orchestrator_weights.json */
   base?: string;
   standalone?: boolean;
 }
@@ -60,6 +63,7 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("city");
   const [hidden, setHidden] = useState(false);
+  const [dataset, setDataset] = useState<DatasetId>(initialDataset);
   useTick(250);
 
   useEffect(() => {
@@ -67,8 +71,9 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
     let created: LiveApp | null = null;
     (async () => {
       try {
-        const res = await fetch(`${dataBase}/city.json`);
-        if (!res.ok) throw new Error(`Không tải được city.json (HTTP ${res.status})`);
+        const file = DATASETS[dataset].file;
+        const res = await fetch(`${dataBase}/${file}`);
+        if (!res.ok) throw new Error(`Không tải được ${file} (HTTP ${res.status})`);
         const bundle = (await res.json()) as CityBundle;
         if (cancelled || !canvasRef.current) return;
         created = new LiveApp(canvasRef.current, bundle);
@@ -97,7 +102,7 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
       }
       setApp(null);
     };
-  }, [dataBase]);
+  }, [dataBase, dataset]);
 
   // centre the 3D view in the part of the canvas that the panels leave free
   useEffect(() => {
@@ -123,9 +128,11 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
 
   const rn = app?.runner;
   const running = rn?.state === "running";
+  const real = app ? isOsmBundle(app.engine.world.bundle) : dataset === "osm";
   return (
     <div className={`hc-root hl-root ${standalone ? "hc-standalone" : ""}`}>
-      <canvas ref={canvasRef} className="hc-canvas" tabIndex={0} aria-label="Hà Nội 3D đang vận hành" />
+      {/* a new canvas for every dataset: a disposed WebGL context cannot be used again */}
+      <canvas key={dataset} ref={canvasRef} className="hc-canvas" tabIndex={0} aria-label="Hà Nội 3D đang vận hành" />
 
       {app && (
         <div className="hc-panel hc-hud hl-hud" role="status">
@@ -139,7 +146,7 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
           ) : (
             <span style={{ color: "#8fc9a8" }}>Thành phố bình thường</span>
           )}
-          <span className="hl-provenance">Dữ liệu tổng hợp · chưa hiệu chỉnh</span>
+          <span className="hl-provenance">{real ? "© OpenStreetMap contributors · độ cao giả định · chưa hiệu chỉnh" : "Dữ liệu tổng hợp · chưa hiệu chỉnh"}</span>
         </div>
       )}
 
@@ -153,7 +160,7 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
             </span>
           ))}
           <small>
-            {app.ensemble.aggregate.members} kịch bản giả định trên thành phố tổng hợp, chưa hiệu chỉnh: không phải xác suất thực tế, không phải dự báo. Đang ẩn nước, xe và vật thể của thành phố đang chạy.
+            {app.ensemble.aggregate.members} kịch bản giả định {real ? "trên phố thật nhưng độ cao mặt đất giả định (mỗi kịch bản một mặt đất khác)" : "trên thành phố tổng hợp"}, chưa hiệu chỉnh: không phải xác suất thực tế, không phải dự báo. Đang ẩn nước, xe và vật thể của thành phố đang chạy.
           </small>
         </div>
       )}
@@ -167,7 +174,7 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
               {c.label}
             </span>
           ))}
-          <small>Kết quả mô hình trên địa hình tổng hợp, không dùng để quyết định đi lại. Bảng bên tính diện tích ngập từ 10 cm.</small>
+          <small>Kết quả mô hình trên địa hình giả định, không dùng để quyết định đi lại. Bảng bên tính diện tích ngập từ 10 cm.</small>
         </div>
       )}
 
@@ -183,7 +190,7 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
             ))}
           </div>
           <div role="tabpanel" className="hl-tabpanel">
-            {tab === "city" && <CityTab app={app} />}
+            {tab === "city" && <CityTab app={app} dataset={dataset} onDataset={setDataset} />}
             {tab === "params" && <ParamsTab app={app} />}
             {tab === "scenario" && <ScenarioTab app={app} />}
             {tab === "ensemble" && <EnsembleTab app={app} />}

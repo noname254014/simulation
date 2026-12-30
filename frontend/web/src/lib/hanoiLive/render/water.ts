@@ -73,10 +73,14 @@ export class WaterLayer {
     });
     for (const a of water.areas) {
       const ring = clipToBounds(a.xy as Ring, bounds);
-      if (ring.length >= 3) this.add(new THREE.Mesh(waterAreaGeometry(ring), this.mat), 0.05);
+      const holes = (a.holes ?? []).map((h) => clipToBounds(h as Ring, bounds));
+      if (ring.length >= 3) this.add(new THREE.Mesh(waterAreaGeometry(ring, holes), this.mat), 0.05);
     }
+    // a river that has its own polygon needs no centre-line ribbon on top
+    const mappedRiver = water.areas.some((a) => a.kind === "river");
     for (const l of water.lines) {
       if (l.kind !== "river" && l.kind !== "canal") continue;
+      if (l.kind === "river" && mappedRiver) continue;
       // lines are thin ribbons; only the part inside the model is drawn
       const pts = (l.xy as Ring).map(([x, y]): [number, number] => [Math.min(bounds.x1, Math.max(bounds.x0, x)), Math.min(bounds.y1, Math.max(bounds.y0, y))]);
       this.add(new THREE.Mesh(ribbonGeometry(pts, l.kind === "river" ? 24 : 8, 0.05), this.mat), 0);

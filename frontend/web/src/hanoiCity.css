@@ -24,6 +24,9 @@
 .hc-scn b { display: block; font-size: 13px; font-weight: 600; }
 .hc-scn span { display: block; color: var(--mist); font-size: 11.5px; margin-top: 2px; }
 .hc-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.hc-select { display: grid; gap: 4px; font-size: 11.5px; color: var(--mist, #9aa6ad); margin: 0 0 10px; }
+.hc-select select { font: inherit; font-size: 12.5px; color: var(--parchment); background: rgb(20 17 14 / 92%); border: 1px solid rgb(184 146 58 / 45%); border-radius: 8px; padding: 6px 8px; }
+.hc-select select:focus-visible { outline: 2px solid var(--gilt-bright); outline-offset: 1px; }
 .hc-btn { border: 1px solid rgb(184 146 58 / 32%); background: rgb(239 227 198 / 5%); color: var(--parchment); border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 12px; }
 .hc-btn:hover { border-color: var(--gilt-bright); }
 .hc-btn[aria-pressed="true"] { background: var(--gilt-bright); color: var(--ink); border-color: var(--gilt-bright); font-weight: 600; }

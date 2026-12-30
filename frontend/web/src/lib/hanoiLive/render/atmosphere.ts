@@ -6,7 +6,8 @@
  *   storm darkness  `Weather.storm` (0..1) dims the sun / hemisphere light and greys the sky; fog shortens the visibility range.
  *   city glow       warm light from below at night, scaled by grid power: a blackout leaves only the moon.
  *   shadows         one directional shadow map fitted around the camera target (follows the view).
- *   rain            LineSegments whose positions are computed in the vertex shader (no per-frame CPU work): a box of streaks around the camera target
+ *   rain            LineSegments whose positions are computed in the vertex shader (no per-frame CPU work): a flat box of streaks around the camera
+ *                   target that widens with the viewing distance and fades a little when seen from far away
  *                   wraps in x / z / y; the streak direction follows (wind x 0.8, -9 m/s fall); the number of drawn streaks follows the intensity.
  *   lightning       random flash in heavy storms, decays with e^(-9 t).
  * Only visual: it reads the weather state, it never feeds anything back into the physics.
@@ -47,7 +48,7 @@ export class Atmosphere {
   private readonly rain: THREE.LineSegments;
   /** off in views that show a computed map rather than the weather of the city */
   showRain = true;
-  private readonly uni: { uTime: { value: number }; uCenter: { value: THREE.Vector3 }; uHalf: { value: number }; uVel: { value: THREE.Vector3 }; uLen: { value: number }; uAlpha: { value: number } };
+  private readonly uni: { uTime: { value: number }; uCenter: { value: THREE.Vector3 }; uHalf: { value: number }; uTop: { value: number }; uVel: { value: THREE.Vector3 }; uLen: { value: number }; uAlpha: { value: number } };
   private readonly zenith = new THREE.Color();
   private readonly horizon = new THREE.Color();
   private readonly sunColor = new THREE.Color();
@@ -80,20 +81,20 @@ export class Atmosphere {
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     g.setAttribute("aSeed", new THREE.BufferAttribute(seed, 3));
     g.setAttribute("aEnd", new THREE.BufferAttribute(end, 1));
-    this.uni = { uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uHalf: { value: 200 }, uVel: { value: new THREE.Vector3(0, -9, 0) }, uLen: { value: 2.2 }, uAlpha: { value: 0.4 } };
+    this.uni = { uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uHalf: { value: 200 }, uTop: { value: 200 }, uVel: { value: new THREE.Vector3(0, -9, 0) }, uLen: { value: 2.2 }, uAlpha: { value: 0.4 } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uni,
       transparent: true,
       depthWrite: false,
       vertexShader: /* glsl */ `
         attribute vec3 aSeed; attribute float aEnd;
-        uniform float uTime; uniform vec3 uCenter; uniform float uHalf; uniform vec3 uVel; uniform float uLen;
+        uniform float uTime; uniform vec3 uCenter; uniform float uHalf; uniform float uTop; uniform vec3 uVel; uniform float uLen;
         void main() {
           float box = uHalf * 2.0;
-          vec3 p = aSeed * box + uVel * uTime;
+          vec3 p = aSeed * vec3(box, uTop, box) + uVel * uTime;
           p.x = mod(p.x, box) - uHalf;
           p.z = mod(p.z, box) - uHalf;
-          p.y = mod(p.y, box);
+          p.y = mod(p.y, uTop);
           p += vec3(uCenter.x, 0.0, uCenter.z);
           p -= normalize(uVel) * uLen * aEnd;
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -193,13 +194,14 @@ export class Atmosphere {
     const r = inp.rainMmH;
     if (r > 0.25 && this.showRain) {
       this.rain.visible = true;
-      const h = Math.min(650, Math.max(90, dist * 0.55));
+      const h = Math.min(1500, Math.max(90, dist * 0.55));
       this.uni.uHalf.value = h;
+      this.uni.uTop.value = Math.min(320, Math.max(120, h * 2));
       this.uni.uCenter.value.set(target.x, 0, target.z);
       this.uni.uTime.value = this.clock;
       this.uni.uVel.value.set(inp.windU * 0.8, -9.5, -inp.windV * 0.8);
       this.uni.uLen.value = 1.4 + h * 0.012;
-      this.uni.uAlpha.value = Math.min(0.55, 0.16 + r / 140);
+      this.uni.uAlpha.value = Math.min(0.55, 0.16 + r / 140) * Math.min(1, Math.max(0.45, 1100 / dist));
       const n = Math.floor(RAIN_N * Math.min(1, 0.08 + r / 70));
       this.rain.geometry.setDrawRange(0, n * 2);
     } else this.rain.visible = false;

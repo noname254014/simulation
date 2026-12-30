@@ -19,6 +19,7 @@ import {
   waterAreaGeometry,
   type RoadMesh,
 } from "./geometry";
+import { isOsmBundle } from "./types";
 import type { CityBundle, MetroLineData, Replay, ReplayFrame, RoadLink } from "./types";
 
 export interface SceneOptions {
@@ -178,25 +179,29 @@ export class CityScene {
 
     // pavement under the carriageways, then roads
     this.scene.add(new THREE.Mesh(buildPavement(city.roads.links), new THREE.MeshLambertMaterial({ color: new THREE.Color(PAVEMENT[0], PAVEMENT[1], PAVEMENT[2]) })));
-    this.road = buildRoadMesh(city.roads.links, city.roads.nodes);
+    // an OSM bundle draws its junctions from the streets as mapped (lib/hanoiLive/render/realCity.ts): merged graph nodes would sit off them
+    const osm = isOsmBundle(city);
+    this.road = buildRoadMesh(city.roads.links, osm ? [] : city.roads.nodes);
     const roadMesh = new THREE.Mesh(this.road.geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
     this.scene.add(roadMesh);
-    const centre = new THREE.Mesh(buildCentreLines(city.roads.links), new THREE.MeshBasicMaterial({ color: 0xe9e6c8, transparent: true, opacity: 0.55 }));
-    this.scene.add(centre);
+    if (!osm) {
+      const centre = new THREE.Mesh(buildCentreLines(city.roads.links), new THREE.MeshBasicMaterial({ color: 0xe9e6c8, transparent: true, opacity: 0.55 }));
+      this.scene.add(centre);
+    }
 
-    // buildings
-    this.buildingMesh = new THREE.Mesh(buildBuildings(city.buildings), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    // buildings (replay mode only; a large OSM city is only ever shown live, so it skips this second copy)
+    this.buildingMesh = new THREE.Mesh(osm ? new THREE.BufferGeometry() : buildBuildings(city.buildings), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     this.scene.add(this.buildingMesh);
 
     // water bodies
     const water = new THREE.MeshPhongMaterial({ color: 0x2f7fb8, shininess: 90, specular: 0x88bbdd, transparent: true, opacity: 0.9 });
     for (const a of city.water.areas) {
-      const m = new THREE.Mesh(waterAreaGeometry(a.xy), water);
+      const m = new THREE.Mesh(waterAreaGeometry(a.xy, a.holes), water);
       m.position.y = 0.04;
       this.waterGroup.add(m);
     }
     for (const l of city.water.lines) {
-      if (l.kind === "river" || l.kind === "canal") {
+      if (l.kind === "canal" || (l.kind === "river" && !city.water.areas.some((a) => a.kind === "river"))) {
         const m = new THREE.Mesh(ribbonGeometry(l.xy, l.kind === "river" ? 24 : 8, 0.03), water);
         this.waterGroup.add(m);
       }

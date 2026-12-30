@@ -4,8 +4,10 @@
  *   ground mesh  - one vertex per grid corner (values = mean of the adjacent cells), flat at y = -0.03, colour from land cover, elevation shade,
  *                  soil wetness (`Flood.wet`, darker and slightly glossy tone) and mud (`Surface.mud`, brown); water cells (lake / river) are blue.
  *   flood mesh   - same grid, vertex height 0.10 + scale x d, d = water depth above the permanent water level (`Flood.h - h0`); vertices with
- *                  d < 1 cm are sunk under the ground so only the wet area is visible.  Two styles of the same data:
- *                    "real"  muddy water (tan when shallow, dark brown when deep) with small waves and a sky reflection,
+ *                  d < 1 cm are sunk under the ground so only the wet area is visible.  A lake or the river counts only once it has risen
+ *                  by `BODY_RISE_SHOWN` (rain lifting a lake by a few cm is not flooding, and the KPIs leave water bodies out too).
+ *                  Two styles of the same data:
+ *                    "real"  silt-laden water (tan when shallow, dark brown when deep) with small waves and a sky reflection,
  *                    "depth" flat colour per depth class (`DEPTH_CLASSES`, also used by the legend) over a muted base map, with contour lines
  *                            at the class limits.  The depth is the true one; the exaggeration only raises the surface.
  * `update()` is called at ~2 Hz (the flood field itself changes on a seconds scale); nothing is allocated per call.
@@ -24,6 +26,8 @@ const LAND = lin("#aaa28f"); // paved block ground
 const GRASS = lin("#6f9150");
 const WATER = lin("#2e6f8e");
 const MUD = lin("#6b4f33");
+/** Rise of a lake or river [m] from which it is drawn as flood water. */
+export const BODY_RISE_SHOWN = 0.3;
 
 const classGlsl = (): string => {
   const parts = DEPTH_CLASSES.map((c) => {
@@ -165,10 +169,10 @@ export class LiveGround {
             a = mix(0.6, 0.92, smoothstep(0.08, 0.14, vD));
           } else {
             float deep = clamp(vD / 1.5, 0.0, 1.0);
-            vec3 mud = mix(vec3(0.19, 0.125, 0.06), vec3(0.045, 0.03, 0.018), deep) * (0.2 + 0.8 * uLight);
+            vec3 mud = mix(vec3(0.23, 0.14, 0.062), vec3(0.06, 0.038, 0.018), deep) * (0.2 + 0.8 * uLight);
             float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
             float ripple = smoothstep(0.35, 0.9, n.x * 14.0 + n.z * 9.0) * 0.12;
-            col = mix(mud, uSkyColor, 0.3 + 0.6 * fres + ripple) + uSunColor * spec * 0.7;
+            col = mix(mud, uSkyColor, 0.12 + 0.45 * fres + ripple) + uSunColor * spec * 0.7;
             // thin foam line along the water's edge
             col += vec3(0.25, 0.23, 0.2) * uLight * (1.0 - smoothstep(0.015, 0.06, vD));
             a = cover * 0.88;
@@ -239,7 +243,8 @@ export class LiveGround {
             r += cr;
             gg += cg;
             b += cb;
-            depth += Math.max(0, h[c]! - this.h0[c]!);
+            const rise = Math.max(0, h[c]! - this.h0[c]!);
+            depth += water[c] && rise < BODY_RISE_SHOWN ? 0 : rise;
           }
         }
         const k = j * this.nxv + i;

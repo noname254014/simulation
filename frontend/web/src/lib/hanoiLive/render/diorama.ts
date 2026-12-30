@@ -1,7 +1,7 @@
 /**
  * The "sa bàn" (sand table) frame around the city: a lacquered plinth with gilt rim holding the terrain grid, standing on a sheet of
  * hand-drawn parchment (ink contour rings after Đông Sơn bronze drums, north arrow, scale bar).  It replaces the endless grey plane and states on
- * the model itself that this is a synthetic, uncalibrated city.  Decoration only; all artwork is drawn here.
+ * the model itself where the city comes from and that the simulation is uncalibrated.  Decoration only; all artwork is drawn here.
  */
 import * as THREE from "three";
 import { SA_BAN } from "./theme";
@@ -22,7 +22,7 @@ export class Diorama {
   readonly group = new THREE.Group();
   private readonly disposables: { dispose(): void }[] = [];
 
-  constructor(b: MapBounds) {
+  constructor(b: MapBounds, caption = "SA BÀN · THÀNH PHỐ TỔNG HỢP · MÔ PHỎNG CHƯA HIỆU CHỈNH") {
     const w = b.x1 - b.x0;
     const d = b.y1 - b.y0;
     const cx = (b.x0 + b.x1) / 2;
@@ -77,7 +77,7 @@ export class Diorama {
     }
 
     // engraved plate on the south face (the one seen from the default camera)
-    const plate = this.keep(engraving("SA BÀN · THÀNH PHỐ TỔNG HỢP · MÔ PHỎNG CHƯA HIỆU CHỈNH"));
+    const plate = this.keep(engraving(caption));
     const pw = Math.min(w * 0.62, 1500);
     const ph = pw / (2048 / 80);
     const pm = new THREE.Mesh(this.keep(new THREE.PlaneGeometry(pw, Math.min(ph, TH * 0.66))), this.keep(new THREE.MeshBasicMaterial({ map: plate, transparent: true })));

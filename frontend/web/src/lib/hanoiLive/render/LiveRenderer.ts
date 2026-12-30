@@ -14,6 +14,7 @@
  */
 import type { CameraMode, CityScene } from "../../hanoiCity/CityScene";
 import * as THREE from "three";
+import { isOsmBundle } from "../../hanoiCity/types";
 import { animate, prefersReducedMotion } from "../../animate";
 import type { LiveEngine } from "../engine";
 import { AgentsLayer } from "./agentsLayer";
@@ -23,6 +24,7 @@ import { Diorama, type MapBounds } from "./diorama";
 import { LiveBuildings } from "./liveBuildings";
 import { LiveGround } from "./liveGround";
 import { PropsLayer } from "./propsLayer";
+import { landmarkBuildings, RealCityLayer } from "./realCity";
 import { makeSkyUniforms, type WaterStyle } from "./theme";
 import { WaterLayer } from "./water";
 
@@ -80,6 +82,8 @@ export class LiveRenderer {
   private ground!: LiveGround;
   private agents!: AgentsLayer;
   private props!: PropsLayer;
+  /** streets, bridges, landmarks and labels of a city built from OpenStreetMap; null for the synthetic one */
+  private realCity: RealCityLayer | null = null;
   private atmo: Atmosphere;
   private acc = 0;
   private wall = 0;
@@ -105,7 +109,7 @@ export class LiveRenderer {
     this.atmo = new Atmosphere(cs, this.sky);
     const grid = engine.environment.terrain.grid;
     const bounds: MapBounds = { x0: grid.x0, y0: grid.y0, x1: grid.x0 + grid.nx * grid.dx, y1: grid.y0 + grid.ny * grid.dx };
-    this.diorama = new Diorama(bounds);
+    this.diorama = new Diorama(bounds, isOsmBundle(engine.world.bundle) ? "SA BÀN · HÀ NỘI QUANH HỒ GƯƠM · © OPENSTREETMAP · MÔ PHỎNG CHƯA HIỆU CHỈNH" : undefined);
     this.water = new WaterLayer(cs.waterData, bounds, this.sky);
     this.analysis = new AnalysisLayer(bounds, grid.nx, grid.ny);
     cs.scene.add(this.diorama.group, this.water.group, this.analysis.group);
@@ -118,11 +122,14 @@ export class LiveRenderer {
   private build(): void {
     const e = this.engine;
     const s = this.cs.scene;
-    this.buildings = new LiveBuildings(e.world, e.environment.structures, e.environment.surface);
+    const real = isOsmBundle(e.world.bundle);
+    this.realCity = real ? new RealCityLayer(e.world) : null;
+    this.buildings = new LiveBuildings(e.world, e.environment.structures, e.environment.surface, real ? { skip: landmarkBuildings(e.world), tankShare: 0.18 } : {});
     this.ground = new LiveGround(e.environment.terrain, e.environment.flood, e.environment.surface, this.sky);
     this.agents = new AgentsLayer(e);
     this.props = new PropsLayer(e.environment.vegetation, e.environment.furniture, e.environment.debris, e.signals);
     s.add(this.buildings.mesh, this.buildings.rubble, this.ground.ground, this.ground.flood, this.agents.group, this.props.group);
+    if (this.realCity) s.add(this.realCity.group);
     this.agents.capture();
     this.buildings.update();
     this.applyStyle();
@@ -158,6 +165,7 @@ export class LiveRenderer {
     this.props.group.visible = !on;
     this.ground.flood.visible = !on;
     this.buildings.setGhost(on);
+    this.realCity?.setGhost(on);
     this.atmo.showRain = !on;
   }
 
@@ -210,6 +218,19 @@ export class LiveRenderer {
     // a camera that has to stand farther back must not lose the model in the clear-weather haze
     this.atmo.viewPull = Math.max(0, dist - (b.x1 - b.x0) * 1.17);
     return { target, position: target.clone().addScaledVector(back, dist) };
+  }
+
+  /**
+   * Depth precision: at a distance d a 24-bit depth buffer resolves about d²/(near·2^24) m.  With a fixed near plane of 2 m the flat
+   * layers a few cm apart (water over ground, streets over pavement) flicker into each other once the whole model is in view, so the near
+   * plane rises with the height of the camera; nothing stands close to a camera that is high up.
+   */
+  private fitDepthRange(): void {
+    const cam = this.cs.camera;
+    const near = THREE.MathUtils.clamp(cam.position.y * 0.06, 2, 40);
+    if (Math.abs(cam.near - near) <= near * 0.1) return;
+    cam.near = near;
+    cam.updateProjectionMatrix();
   }
 
   /** Screen space the panels cover [CSS px]: the view is centred in what stays free and, until the user moves the camera, sized to fit it. */
@@ -277,6 +298,11 @@ export class LiveRenderer {
     const s = this.cs.scene;
     s.remove(this.buildings.mesh, this.buildings.rubble, this.ground.ground, this.ground.flood, this.agents.group, this.props.group);
     this.buildings.dispose();
+    if (this.realCity) {
+      s.remove(this.realCity.group);
+      this.realCity.dispose();
+      this.realCity = null;
+    }
     this.ground.dispose();
     this.agents.dispose();
     this.props.dispose();
@@ -336,7 +362,9 @@ export class LiveRenderer {
       this.cs.camera.lookAt(this.cs.controls.target);
       if (this.intro.t >= 1) this.intro = null;
     }
+    this.fitDepthRange();
     this.props.setViewDistance(this.cs.camera.position.distanceTo(this.cs.controls.target));
+    this.realCity?.update(this.cs.camera, e.environment.structures);
     this.buildings.setNight(night * (0.15 + 0.85 * power)); // blackout: building lights go out (a few stay lit: generators / candles)
     this.props.lampPower = this.lampPower * power;
     this.sinceB += dtw;
