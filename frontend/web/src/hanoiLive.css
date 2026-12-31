@@ -2,6 +2,12 @@
 .hl-left { width: 360px; display: flex; flex-direction: column; overflow: hidden; }
 .hl-right { width: 310px; }
 .hl-hud { top: 12px; background: rgb(20 16 13 / 89%); white-space: nowrap; }
+/* The status pill sits in the space the side panels leave free, and wraps instead of sliding under them. */
+.hl-root .hl-hud { left: 384px; right: 334px; transform: none; margin-inline: auto; width: fit-content; flex-wrap: wrap; justify-content: center; row-gap: 2px; border-radius: 18px; }
+.hl-root.hl-nopanels .hl-hud { left: 12px; right: 12px; }
+@media (max-width: 1100px) { .hl-root .hl-hud { left: 354px; right: 12px; } }
+/* phones: the pill stays on top and the control sheet starts below it (the bottom is taken by the legend and the hide button) */
+@media (max-width: 640px) { .hl-root .hl-hud, .hl-root.hl-nopanels .hl-hud { left: 12px; right: 12px; } .hl-root .hl-left { top: 84px; max-height: 48%; } .hl-hud-t { display: none; } }
 .hl-hide { position: absolute; bottom: 14px; right: 14px; z-index: 3; }
 .hc-btn.hl-hide { background: rgb(20 16 13 / 89%); border-color: rgb(184 146 58 / 45%); }
 .hc-btn.hl-hide[aria-pressed="true"] { background: var(--gilt-bright); }
@@ -70,7 +76,7 @@
 .hl-legend i { width: 16px; height: 11px; border-radius: 2px; border: 1px solid rgb(239 227 198 / 55%); }
 .hl-legend small { flex-basis: 100%; text-align: center; color: var(--mist); font-size: 10.5px; }
 .hl-provenance { pointer-events: auto; font-size: 11px; font-weight: 500; color: #f2c48f; border-left: 1px solid rgb(184 146 58 / 45%); padding-left: 10px; white-space: nowrap; }
-@media (max-width: 640px) { .hl-provenance { display: none; } .hl-legend { bottom: 56px; gap: 3px 8px; padding: 8px 14px; } }
+@media (max-width: 640px) { .hl-prov-more { display: none; } .hl-provenance { border-left: 0; padding-left: 0; } .hl-legend { bottom: 56px; gap: 3px 8px; padding: 8px 14px; } }
 .hl-hero { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 2px; }
 .hl-hero b { font-family: "EB Garamond", serif; font-size: 34px; line-height: 1; color: var(--gilt-bright); font-weight: 600; }
 .hl-hero > span { font-size: 11.5px; color: var(--mist); }

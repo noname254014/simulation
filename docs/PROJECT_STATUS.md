@@ -23,8 +23,9 @@
 | Mưa nâng hồ vài cm cũng bị tô màu nước lũ | Cả Hồ Gươm xám khi mưa |
 | Nước ngập màu xám lẫn mặt đường | Khó thấy chỗ ngập |
 | Hộp mưa cỡ cố định | Nhìn xa giống một khối bụi trên thành phố |
+| Thanh trạng thái rộng hơn khoảng trống giữa hai bảng | Bị bảng trái che mất đồng hồ khi chạy kịch bản; trên điện thoại ẩn luôn dòng ghi công OpenStreetMap |
 
-### Kiểm thử đã chạy (31/12, mã tại `cf3d596`)
+### Kiểm thử đã chạy (31/12, mã tại `cf3d596`; typecheck, build và `ui_smoke` chạy lại sau commit sửa bố cục)
 | Lệnh | Kết quả |
 |---|---|
 | `python3 -m pytest` (simulation-core) | 1819 đạt |
@@ -35,6 +36,7 @@
 | `npm run typecheck`, `npm run build` | đạt (cảnh báo cũ: một chunk > 500 kB) |
 | `node tools/ui_smoke.cjs` trên phố thật | 11/11, không lỗi console. Một lần chạy trước đó báo lỗi ở bước tổ hợp vì một kịch bản kịp xong trước khi bấm Hủy; phép kiểm đã sửa để chấp nhận kết quả dở dang |
 | Xem ảnh chụp: tổng thể, từ trên, hồ, cầu, Nhà hát Lớn, Nhà thờ Lớn, khu chợ, mưa lớn, bão, bản đồ xác suất | đã xem, lỗi thấy được đã sửa |
+| Đo khung thanh trạng thái, hai bảng, chú giải, nút ẩn bảng ở 1440, 1000 và 390 px | không chồng nhau |
 
 Đo tốc độ: một bước mô phỏng 2,5–4 ms (Node); tổ hợp 8 kịch bản trên phố thật 163 s với 1 worker trong trình duyệt thử.
 

@@ -130,14 +130,14 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
   const running = rn?.state === "running";
   const real = app ? isOsmBundle(app.engine.world.bundle) : dataset === "osm";
   return (
-    <div className={`hc-root hl-root ${standalone ? "hc-standalone" : ""}`}>
+    <div className={`hc-root hl-root ${standalone ? "hc-standalone" : ""} ${hidden ? "hl-nopanels" : ""}`}>
       {/* a new canvas for every dataset: a disposed WebGL context cannot be used again */}
       <canvas key={dataset} ref={canvasRef} className="hc-canvas" tabIndex={0} aria-label="Hà Nội 3D đang vận hành" />
 
       {app && (
         <div className="hc-panel hc-hud hl-hud" role="status">
           <b>{fmtClock(app.stats.hour)}</b>
-          <span>t = {fmtDur(app.stats.simTime)}</span>
+          <span className="hl-hud-t">t = {fmtDur(app.stats.simTime)}</span>
           {running && rn?.def ? (
             <>
               <span className="hc-dot" aria-hidden="true" />
@@ -146,7 +146,15 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
           ) : (
             <span style={{ color: "#8fc9a8" }}>Thành phố bình thường</span>
           )}
-          <span className="hl-provenance">{real ? "© OpenStreetMap contributors · độ cao giả định · chưa hiệu chỉnh" : "Dữ liệu tổng hợp · chưa hiệu chỉnh"}</span>
+          <span className="hl-provenance">
+            {real ? (
+              <>
+                © OpenStreetMap<span className="hl-prov-more"> contributors · độ cao giả định</span> · chưa hiệu chỉnh
+              </>
+            ) : (
+              "Dữ liệu tổng hợp · chưa hiệu chỉnh"
+            )}
+          </span>
         </div>
       )}
 
