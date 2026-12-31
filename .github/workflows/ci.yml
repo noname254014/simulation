@@ -57,6 +57,8 @@ jobs:
           cache: pip
           cache-dependency-path: simulation-core/requirements.txt
       - run: pip install -r simulation-core/requirements.txt pytest
+      - name: fetch verification benchmarks
+        run: bash scripts/fetch_benchmarks.sh
       - name: pytest
         working-directory: simulation-core
         run: python -m pytest -q -p no:cacheprovider
