@@ -1,9 +1,70 @@
 # PROJECT_STATUS — trạng thái dự án (HUSIP / Hanoi City OS)
 
 > Đọc file này đầu mỗi phiên. Cập nhật trước khi kết thúc phiên. Chỉ ghi "đã làm" khi đã chạy kiểm tra và xem kết quả.
-> Cập nhật: **2026-12-29** (giao diện web và bản đồ 3D; sửa công suất bơm, issue #1).
+> Cập nhật: **2026-12-31** (bản đồ xác suất ngập; phố Hà Nội thật quanh Hồ Gươm từ OpenStreetMap). Đọc mục 0 trước; các mục 1–10 là lịch sử đến 29/12.
 
-## 1. Nhánh và commit
+## 0. Đợt 29–31/12: bản đồ xác suất ngập và phố Hà Nội thật
+
+### Nhánh và commit
+- `main` @ `e361979`: **không đổi** trong đợt này.
+- `feat/flood-ensemble` (đã đẩy, **chưa gộp**): `da096d6` (tăng tốc bộ giải ngập), `588d58c` (bản đồ xác suất).
+- `feat/hanoi-osm-city` (tách từ nhánh trên, **chưa gộp**): `1c3050d` (nhập OSM), `149b31e` (dữ liệu), `07bd1ce` (địa hình, vật lý), `cf3d596` (hình ảnh, giao diện), sau đó là commit sửa `ui_smoke` và commit tài liệu này.
+
+### Đã làm
+- Tab **Xác suất**: một trận mưa thiết kế chạy 8/16/32 lần, đổi mưa, cống, thấm, độ nhám, bơm, độ ẩm đất (bản đồ thật thêm độ gồ ghề mặt đất) theo lấy mẫu siêu khối Latin; chạy trong Web Worker, hủy được, tải JSON; bản đồ tô tỉ lệ kịch bản ngập từ 10 hoặc 30 cm.
+- **Phố thật** (khung 21.0215–21.0435 B, 105.8425–105.8655 Đ, dữ liệu OSM 29/12): 13.827 nhà, 735 nút, 1.591 đoạn đường, Hồ Gươm có đảo, sông Hồng, cầu Long Biên, Chương Dương, Thê Húc. Ghi công "© OpenStreetMap contributors (ODbL 1.0)" trên màn hình và trong `public/city/ATTRIBUTION.md`.
+- Vẽ phố, vỉa hè, lối đi bộ, bờ hồ đá, cầu, mô hình minh họa vài địa danh, nhãn tự tránh chồng. Chọn dữ liệu ở tab Thành phố (mặc định phố thật; `?city=synthetic` là thành phố tổng hợp cũ).
+
+### Lỗi tìm thấy khi chạy thử và đã sửa
+| Lỗi | Biểu hiện |
+|---|---|
+| Nhà nằm trên ô nước (đảo đền Ngọc Sơn, nhà sát hồ) đọc độ sâu hồ | "Ngập tầng trệt 4" khi chưa mưa |
+| Mặt nước và mặt đất cách nhau 8 cm, camera xa không phân biệt được | Mảng xanh vỡ trên sông Hồng |
+| Mưa nâng hồ vài cm cũng bị tô màu nước lũ | Cả Hồ Gươm xám khi mưa |
+| Nước ngập màu xám lẫn mặt đường | Khó thấy chỗ ngập |
+| Hộp mưa cỡ cố định | Nhìn xa giống một khối bụi trên thành phố |
+
+### Kiểm thử đã chạy (31/12, mã tại `cf3d596`)
+| Lệnh | Kết quả |
+|---|---|
+| `python3 -m pytest` (simulation-core) | 1819 đạt |
+| `tsx tools/osm_city_test.ts` (mới, có trong CI) | 7/7 |
+| `tsx tools/ensemble_test.ts` / `flood_numerics_test.ts` | 10/10 · đạt hết |
+| `tsx tools/scn_test.ts` / `nn_test.ts` / `ai_test.ts` | 13/13 · 8/8 · 10/10 |
+| `tsx tools/env_test.ts`, `storm_test.ts` | chạy xong (in số liệu, không có ngưỡng) |
+| `npm run typecheck`, `npm run build` | đạt (cảnh báo cũ: một chunk > 500 kB) |
+| `node tools/ui_smoke.cjs` trên phố thật | 11/11, không lỗi console. Một lần chạy trước đó báo lỗi ở bước tổ hợp vì một kịch bản kịp xong trước khi bấm Hủy; phép kiểm đã sửa để chấp nhận kết quả dở dang |
+| Xem ảnh chụp: tổng thể, từ trên, hồ, cầu, Nhà hát Lớn, Nhà thờ Lớn, khu chợ, mưa lớn, bão, bản đồ xác suất | đã xem, lỗi thấy được đã sửa |
+
+Đo tốc độ: một bước mô phỏng 2,5–4 ms (Node); tổ hợp 8 kịch bản trên phố thật 163 s với 1 worker trong trình duyệt thử.
+
+### Trạng thái khoa học
+Kiểm chứng mã như mục 6. **Thẩm định và hiệu chuẩn: chưa có.** Phố, nhà, hồ, sông theo OSM; **độ cao mặt đất, cống, trạm bơm, mực sông, đê và phần lớn chiều cao nhà là giả định**. Tỉ lệ trên bản đồ xác suất là tỉ lệ kịch bản giả định, không phải xác suất thật.
+
+### Lỗi và hạn chế còn lại của đợt này
+1. Không có DEM: mặt đất phẳng 5,0 m, nên bản đồ **không cho biết phố nào ngập trước** trong thực tế.
+2. 13.631/13.827 nhà không có thẻ chiều cao; được gán 2–5 tầng hoặc theo loại.
+3. Đê là một tường giả định cao 2,5 m theo Yên Phụ → Trần Nhật Duật → Trần Quang Khải → Trần Khánh Dư, không có cửa khẩu.
+4. Cầu và mô hình địa danh được đơn giản hóa, chỉ để nhận biết.
+5. Kịch bản bão (giật 39 m/s) cho khoảng 58 % nhà hư hại từ cấp DS2; đường cong hư hại chưa thẩm định, có thể quá cao.
+6. Tệp phố thật 3,9 MB, tải mỗi lần mở trang. Chưa đo hiệu năng trên GPU thật.
+
+### Ba việc ưu tiên tiếp theo
+1. Đưa vào DEM thật (ví dụ Copernicus GLO-30; là mô hình bề mặt, còn gồm nhà cửa). Cần chủ kho tải tệp vì môi trường làm việc không truy cập được.
+2. Đối chiếu định tính với các điểm ngập được ghi nhận trong khu vực (không phải hiệu chuẩn).
+3. (#3) ca mặt trước ướt–khô đối chiếu Python; đưa `ui_smoke` vào CI.
+
+### Lệnh tiếp tục
+```bash
+git checkout feat/hanoi-osm-city && npm ci && cd frontend/web
+npm run typecheck && npm run build
+for t in flood_numerics ensemble osm_city env scn storm nn ai; do npx tsx tools/${t}_test.ts; done
+npx vite --host 127.0.0.1 --port 5199 &
+NODE_PATH=$(npm root -g):$PWD/../../node_modules node tools/ui_smoke.cjs /tmp/ui_smoke
+cd ../../simulation-core && python3 -m pytest -q -p no:cacheprovider
+```
+
+## 1. Nhánh và commit (đến 29/12)
 
 - `main` @ `c8f09a7` + commit tài liệu này: đã gộp `feat/web-sa-ban` ngày 29/12 (chủ kho trả lời "Tiếp" khi được hỏi có gộp không), trước đó đã gồm `fix/flood-numerics` (27/12).
 - Các commit của đợt giao diện web:
