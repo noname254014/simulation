@@ -132,17 +132,18 @@ const ok = (name) => log(`ok  ${++n}. ${name}`);
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${OUT}/ui_aftermath.png` });
 
-  // 7. flood ensemble: a run starts in workers, reports progress, can be cancelled; leaving nothing on the map
+  // 7. flood ensemble: a run starts in workers, reports progress and can be cancelled.  Members that finished before the cancel stay on
+  //    the map as partial results, so the map is shown exactly when there is one.
   await tab(/^Xác suất/).click();
   await page.getByRole("button", { name: "8 kịch bản" }).click();
   await page.getByRole("button", { name: /Chạy tổ hợp/ }).click();
   await page.waitForSelector('[role="progressbar"]', { timeout: 20000 });
   await page.waitForFunction(() => window.__liveApp.ensemble.progress > 0, null, { timeout: 120000, polling: 500 });
   await page.getByRole("button", { name: "Hủy" }).click();
-  const ens = await page.evaluate(() => ({ status: window.__liveApp.ensemble.status, map: window.__liveApp.renderer.showingAnalysis }));
+  const ens = await page.evaluate(() => ({ status: window.__liveApp.ensemble.status, done: window.__liveApp.ensemble.completed, map: window.__liveApp.renderer.showingAnalysis }));
   assert.equal(ens.status, "cancelled");
-  assert.equal(ens.map, false);
-  ok("tổ hợp xác suất: chạy trong luồng riêng, có tiến độ, hủy được");
+  assert.equal(ens.map, ens.done > 0, `bản đồ xác suất chỉ hiện khi đã có kịch bản xong (xong ${ens.done}, hiện ${ens.map})`);
+  ok(`tổ hợp xác suất: chạy trong luồng riêng, có tiến độ, hủy được (${ens.done} kịch bản kịp xong)`);
 
   const errs = errors.filter((e) => !/ERR_TUNNEL|ERR_CONNECTION|fonts\.(googleapis|gstatic)|Failed to load resource/.test(e));
   assert.deepEqual(errs, [], "không có lỗi console của ứng dụng: " + JSON.stringify(errs.slice(0, 5)));
