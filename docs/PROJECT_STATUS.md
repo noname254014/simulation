@@ -1,9 +1,38 @@
 # PROJECT_STATUS — trạng thái dự án (HUSIP / Hanoi City OS)
 
 > Đọc file này đầu mỗi phiên. Cập nhật trước khi kết thúc phiên. Chỉ ghi "đã làm" khi đã chạy kiểm tra và xem kết quả.
-> Cập nhật: **2026-12-31** (bản đồ xác suất ngập; phố Hà Nội thật quanh Hồ Gươm từ OpenStreetMap). Đọc mục 0 trước; các mục 1–10 là lịch sử đến 29/12.
+> Cập nhật: **2027-01-02** (metro, giờ Hà Nội, kịch bản động đất). Đọc mục 0 trước; mục 0b là đợt 29–31/12, các mục 1–10 là lịch sử đến 29/12.
 
-## 0. Đợt 29–31/12: bản đồ xác suất ngập và phố Hà Nội thật
+## 0. Đợt 1–2/1/2027: metro, giờ Hà Nội, động đất
+
+### Nhánh
+`feat/metro-quake` (tách từ `feat/hanoi-osm-city` @ `63b16f8`, **chưa gộp**). `main` vẫn `e361979`.
+
+### Đã làm
+- **Metro tuyến 2** (đang thi công, khởi công 9/10/2025): vẽ đoạn trong khung theo các phố công bố (C8–C10), hiển thị xuyên đất, nét đứt; nút "Xem trước khi vận hành" cho tàu chạy với nhu cầu **giả định**. Nguồn: ENR, VTC News (ghi trong `public/city/hanoi_metro_line2.json`).
+- **Metro đang chạy** (2A, 3.1): sơ đồ theo **lịch chạy tàu 2027** (không phải GPS); giờ cuối tuần giả định như ngày thường.
+- **Giờ thật Hà Nội** (UTC+7) khi mở trang; nút quay lại giờ thật. Nút "Theo tàu" trước đó không làm gì, nay bám tàu.
+- **Động đất** (`events/quake.ts`, `physics/seismic.ts`): rung chấn Akkar & Bommer (2010); hư hại theo đường cong PGA tương đương HAZUS (nhà trước quy chuẩn), **hiệu chỉnh hình dạng phổ** theo HAZUS §5.4.3 (Bảng 5-35); gạch đá chắn đường, cháy, mất điện đèn giao thông, metro dừng, người ra chỗ trống rồi quay về. Hai kịch bản sẵn; rung màn hình (tắt khi giảm chuyển động) và băng cảnh báo.
+
+### Sai lệch đã tìm thấy và sửa
+Đường cong HAZUS được lập cho trận khoảng M7; dùng thẳng cho trận nhỏ thì phóng đại thiệt hại. Với Mw 5,5 cách 10 km trên 13.827 nhà: **3.932 → 926** nhà hư hại nặng trở lên (kỳ vọng), 202 → 28 nhà sập.
+
+### Kiểm chứng và kiểm thử (2/1/2027)
+| Lệnh | Kết quả |
+|---|---|
+| `tsx tools/verify_ab2010.ts AK10_MEAN.csv` (bảng của OpenQuake, tải khi cần) | 75 giá trị, lệch tối đa 0,034 % |
+| Trung vị HAZUS so với tệp DamageAndLossModelLibrary | khớp cả 5 loại nhà |
+| `tsx tools/quake_test.ts` (mới, trong CI) | 7/7 |
+| `tsx tools/metro_test.ts` (mới, trong CI) / `osm_city_test.ts` | 5/5 · 7/7 |
+| `scn_test` / `nn_test` / `ai_test` / `ensemble_test` | 13/13 · 8/8 · 10/10 · 10/10 |
+| `env_test`, `storm_test`, `flood_numerics_test` | chạy xong (hai tệp đầu không có ngưỡng) |
+| `npm run typecheck`, `npm run build` | đạt |
+| Chụp màn hình kịch bản động đất trên phố thật | đã xem; không lỗi console |
+
+### Trạng thái khoa học
+Chỉ **kiểm chứng mã** so với công thức và bảng công bố. **Chưa thẩm định** với trận động đất nào ở Hà Nội. Loại nhà, tỉ lệ gạch đá là giả định; không tính khuếch đại nền ngoài lớp nền, dư chấn không cộng dồn, không tính thương vong. Không phải đánh giá rủi ro.
+
+## 0b. Đợt 29–31/12: bản đồ xác suất ngập và phố Hà Nội thật
 
 ### Nhánh và commit
 - `main` @ `e361979`: **không đổi** trong đợt này.
