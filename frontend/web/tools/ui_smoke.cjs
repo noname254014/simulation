@@ -7,7 +7,7 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const OUT = process.argv[2] || ".";
-const URL = process.env.LIVE_URL || "http://127.0.0.1:5199/live.html?debug=1";
+const URL = process.env.LIVE_URL || "http://127.0.0.1:5199/live.html?debug=1&clock=9.5";
 const log = (m) => console.log(m);
 let n = 0;
 const ok = (name) => log(`ok  ${++n}. ${name}`);

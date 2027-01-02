@@ -3,6 +3,7 @@ import type { CameraMode } from "../../lib/hanoiCity/CityScene";
 import { isOsmBundle } from "../../lib/hanoiCity/types";
 import type { LiveApp } from "../../lib/hanoiLive/app/LiveApp";
 import { fmt, fmtClock, fmtDur } from "./common";
+import { MetroSection } from "./MetroSection";
 
 const SPEEDS = [1, 2, 4, 8, 16, 32, 64] as const;
 const CAMERAS: { id: CameraMode; label: string }[] = [
@@ -72,11 +73,15 @@ export function CityTab({ app, dataset, onDataset }: { app: LiveApp; dataset: Da
 
       <div className="hc-h">Camera</div>
       <div className="hc-row" role="group" aria-label="Chế độ camera">
-        {CAMERAS.map((m) => (
-          <button key={m.id} type="button" className="hc-btn" aria-pressed={cam === m.id} onClick={() => { setCam(m.id); app.renderer.setView(m.id); }}>
-            {m.label}
-          </button>
-        ))}
+        {CAMERAS.map((m) => {
+          const noTrain = m.id === "follow" && !r.hasTrain();
+          const shown = cam === "follow" && !r.following ? "orbit" : cam;
+          return (
+            <button key={m.id} type="button" className="hc-btn" aria-pressed={shown === m.id} disabled={noTrain} title={noTrain ? "Chưa có tàu trong vùng bản đồ" : undefined} onClick={() => { setCam(m.id); app.renderer.setView(m.id); }}>
+              {m.label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="hc-h">Hiển thị</div>
@@ -103,6 +108,8 @@ export function CityTab({ app, dataset, onDataset }: { app: LiveApp; dataset: Da
         <input id="hl-fe" type="range" min={1} max={30} step={1} value={r.floodScale} onChange={(ev) => { r.floodScale = Number(ev.target.value); force((n) => n + 1); }} />
         <span />
       </div>
+      <MetroSection app={app} />
+
       <p className="hc-note">
         Thành phố vận hành tự do: cư dân chọn ngẫu nhiên một tòa nhà (mô hình hấp dẫn), chọn đi bộ / xe máy / ô tô / metro (logit đa thức), xe theo IDM, dừng đèn đỏ. Kéo chuột để xoay, cuộn để phóng to. Bảng bên phải theo dõi trạng thái mô phỏng theo thời gian thực.
       </p>

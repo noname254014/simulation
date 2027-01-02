@@ -29,6 +29,8 @@ import type { WeightsFile } from "../nn/mlp";
 import { NeuralOrchestrator, type OrchMode } from "../nn/orchestrator";
 import { DEFAULT_PARAMS, PARAM_SPECS, cloneParams, getPath, sanitizeParams, setPath, type Params } from "../params";
 import { LiveRenderer, STEP_DT } from "../render/LiveRenderer";
+import type { MetroPlan } from "../render/metroPlan";
+import { followsRealTime, vietnamNow } from "../realtime";
 import { World } from "../world";
 
 export type ProviderKind = "local" | "openai" | "anthropic" | "proxy";
@@ -122,6 +124,10 @@ export class LiveApp {
   private nextAiId = 1;
   private readonly bundle: CityBundle;
   private readonly world: World;
+  /** the metro line under construction, and the city with it in service (built on first use) */
+  metroPlan: MetroPlan | null = null;
+  metroPreview = false;
+  private previewWorld: World | null = null;
   private sinceMon = 0;
 
   constructor(canvas: HTMLCanvasElement, bundle: CityBundle, params: Params = DEFAULT_PARAMS) {
@@ -209,7 +215,8 @@ export class LiveApp {
     this.clearEnsemble(); // the map belongs to the city it was computed on
     this.applied = sanitizeParams(params ?? this.draft);
     this.draft = cloneParams(this.applied);
-    this.engine = new LiveEngine(this.bundle, this.applied, this.world);
+    const world = this.metroPreview && this.previewWorld ? this.previewWorld : this.world;
+    this.engine = new LiveEngine(this.bundle, this.applied, world);
     this.renderer.setEngine(this.engine);
     this.runner = this.makeRunner();
     this.orch.reset();
@@ -222,7 +229,42 @@ export class LiveApp {
   }
 
   resetDefaults(): void {
-    this.rebuild(DEFAULT_PARAMS);
+    // the defaults describe the city, not the moment: keep the time of day if it is the real one
+    this.rebuild(this.followingRealTime() ? { ...DEFAULT_PARAMS, clockStartH: vietnamNow().hour } : DEFAULT_PARAMS);
+  }
+
+  /* ------------------------------------------------------------------------------------------------ real time, planned metro */
+
+  followingRealTime(): boolean {
+    return followsRealTime(this.engine.hour(), vietnamNow().hour);
+  }
+
+  /** Restart the city at the current time in Hanoi. */
+  syncClock(): void {
+    const keep = cloneParams(this.applied);
+    keep.clockStartH = vietnamNow().hour;
+    this.renderer.speed = 1;
+    this.renderer.playing = true;
+    this.rebuild(keep);
+    this.notice = "Đã đồng bộ với giờ Hà Nội.";
+  }
+
+  setMetroPlan(plan: MetroPlan): void {
+    this.metroPlan = plan;
+    this.renderer.setMetroPlan(plan);
+  }
+
+  /** Preview of the line in service: the city is rebuilt with the line, and people use it.  Everything about its operation is assumed. */
+  setMetroPreview(on: boolean): void {
+    const plan = this.metroPlan;
+    if (!plan || on === this.metroPreview) return;
+    if (on) this.previewWorld ??= new World({ ...this.bundle, metro: [...this.bundle.metro, plan.line] });
+    this.metroPreview = on;
+    this.renderer.setMetroPreview(on);
+    const keep = cloneParams(this.applied);
+    keep.clockStartH = this.engine.hour();
+    this.rebuild(keep);
+    this.notice = on ? "Xem trước tuyến 2: thành phố giả định đã có metro (tàu và hành khách do mô hình tạo)." : "Đã trở lại hiện trạng: tuyến 2 đang thi công, chưa có tàu.";
   }
 
   /* ------------------------------------------------------------------------------------------------ scenarios */

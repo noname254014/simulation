@@ -580,7 +580,7 @@ export class RealCityLayer {
   readonly group = new THREE.Group();
   private readonly kit = new Kit();
   private readonly landmarks: { building: number; model: THREE.Group }[] = [];
-  private readonly labels: { sprite: THREE.Sprite; aspect: number; size: number; priority: number; wanted: boolean }[] = [];
+  private readonly labels: { sprite: THREE.Sprite; aspect: number; size: number; priority: number; wanted: boolean; label: Label }[] = [];
   private readonly view = new THREE.Vector3();
   private readonly labelGroup = new THREE.Group();
   private disposed = false;
@@ -612,7 +612,12 @@ export class RealCityLayer {
     for (const l of labels) this.addLabel(l);
     this.group.add(this.labelGroup);
     // the web fonts may arrive after the first textures were drawn: draw them again once they are there
-    void document.fonts?.ready.then(() => this.redraw(labels));
+    void document.fonts?.ready.then(() => this.redraw());
+  }
+
+  /** A name from another layer (a planned metro station, say), decluttered together with the map's own names. */
+  addPlaceLabel(text: string, x: number, y: number, h: number, priority: number): void {
+    this.addLabel({ text, x, y, h, priority, style: "place" });
   }
 
   /** Lake, river, bridges and the two old districts, placed from the map data. */
@@ -648,15 +653,15 @@ export class RealCityLayer {
     sprite.position.set(l.x, l.h, -l.y);
     sprite.renderOrder = 30;
     const img = tex.image as HTMLCanvasElement;
-    this.labels.push({ sprite, aspect: img.width / img.height, size: l.style === "district" ? 1.25 : 1, priority: l.priority, wanted: true });
+    this.labels.push({ sprite, aspect: img.width / img.height, size: l.style === "district" ? 1.25 : 1, priority: l.priority, wanted: true, label: l });
     this.labelGroup.add(sprite);
   }
 
-  private redraw(labels: Label[]): void {
+  private redraw(): void {
     if (this.disposed) return;
-    this.labels.forEach((e, i) => {
+    this.labels.forEach((e) => {
       const old = e.sprite.material.map;
-      const tex = labelTexture(labels[i]!.text, labels[i]!.style);
+      const tex = labelTexture(e.label.text, e.label.style);
       e.sprite.material.map = tex;
       const img = tex.image as HTMLCanvasElement;
       e.aspect = img.width / img.height;

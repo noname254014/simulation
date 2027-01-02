@@ -5,10 +5,13 @@ import { isOsmBundle, type CityBundle } from "../lib/hanoiCity/types";
 import { LiveApp } from "../lib/hanoiLive/app/LiveApp";
 import type { ViewInsets } from "../lib/hanoiLive/render/LiveRenderer";
 import { THRESHOLDS_M } from "../lib/hanoiLive/ensemble/aggregate";
+import { DEFAULT_PARAMS } from "../lib/hanoiLive/params";
+import { vietnamNow } from "../lib/hanoiLive/realtime";
+import type { MetroPlan } from "../lib/hanoiLive/render/metroPlan";
 import { DEPTH_CLASSES, PROB_CLASSES } from "../lib/hanoiLive/render/theme";
 import { AiTab } from "./hanoiLive/AiTab";
 import { CityTab, DATASETS, type DatasetId } from "./hanoiLive/CityTab";
-import { fmtClock, fmtDur, useTick } from "./hanoiLive/common";
+import { fmt, fmtClock, fmtDur, useTick } from "./hanoiLive/common";
 import { EnsembleTab } from "./hanoiLive/EnsembleTab";
 import { MonitorPanel } from "./hanoiLive/MonitorPanel";
 import { ParamsTab } from "./hanoiLive/ParamsTab";
@@ -47,6 +50,13 @@ function panelInsets(root: HTMLElement, canvas: HTMLCanvasElement): ViewInsets {
   return out;
 }
 
+/** The city starts at the present time in Hanoi; `?clock=9.5` fixes the hour (used by tests). */
+function startHour(): number {
+  const q = new URLSearchParams(location.search).get("clock");
+  const h = q === null ? NaN : Number(q);
+  return Number.isFinite(h) && h >= 0 && h < 24 ? h : vietnamNow().hour;
+}
+
 /** `?city=synthetic` keeps the synthetic test city; the default is the city built from OpenStreetMap. */
 const initialDataset = (): DatasetId => (new URLSearchParams(location.search).get("city") === "synthetic" ? "synthetic" : "osm");
 
@@ -76,11 +86,16 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
         if (!res.ok) throw new Error(`Không tải được ${file} (HTTP ${res.status})`);
         const bundle = (await res.json()) as CityBundle;
         if (cancelled || !canvasRef.current) return;
-        created = new LiveApp(canvasRef.current, bundle);
+        created = new LiveApp(canvasRef.current, bundle, { ...DEFAULT_PARAMS, clockStartH: startHour() });
         const rs = (): void => created?.scene.resize(canvasRef.current?.clientWidth ?? 800, canvasRef.current?.clientHeight ?? 600);
         window.addEventListener("resize", rs);
         rs();
         (created as unknown as { _rs: () => void })._rs = rs;
+        if (dataset === "osm") {
+          // the planned line is an overlay: the city works without it
+          const plan = await fetch(`${dataBase}/hanoi_metro_line2.json`).then((r) => (r.ok ? (r.json() as Promise<MetroPlan>) : null)).catch(() => null);
+          if (plan && !cancelled) created.setMetroPlan(plan);
+        }
         await created.loadWeights(`${dataBase}/orchestrator_weights.json`);
         if (new URLSearchParams(location.search).has("debug")) (window as unknown as Record<string, unknown>).__liveApp = created; // test hook (headless browser)
         if (cancelled) {
@@ -137,6 +152,13 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
       {app && (
         <div className="hc-panel hc-hud hl-hud" role="status">
           <b>{fmtClock(app.stats.hour)}</b>
+          {app.followingRealTime() ? (
+            <span className="hl-hud-real">giờ Hà Nội</span>
+          ) : (
+            <button type="button" className="hl-hud-sync" onClick={() => app.syncClock()} disabled={app.locked} title="Khởi tạo lại thành phố ở giờ Hà Nội hiện tại">
+              ⟳ giờ thật
+            </button>
+          )}
           <span className="hl-hud-t">t = {fmtDur(app.stats.simTime)}</span>
           {running && rn?.def ? (
             <>
@@ -155,6 +177,20 @@ export function HanoiLiveViewer({ base, standalone = false }: Props) {
               "Dữ liệu tổng hợp · chưa hiệu chỉnh"
             )}
           </span>
+        </div>
+      )}
+
+      {app && (app.engine.scn.shake > 0.01 || app.engine.agents.counts.refuge > 0) && (
+        <div className={`hc-panel hl-quake ${app.engine.scn.shake > 0.01 ? "hl-quake-on" : ""}`} role="alert">
+          {app.engine.scn.shake > 0.01 ? (
+            <>
+              <b>Động đất (giả định)</b> mặt đất đang rung · PGA {fmt(app.engine.scn.shake, 2)} g
+            </>
+          ) : (
+            <>
+              <b>Sau động đất (giả định)</b> {fmt(app.engine.agents.counts.refuge, 0)} người đang đứng ngoài trời
+            </>
+          )}
         </div>
       )}
 

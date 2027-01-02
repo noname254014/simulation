@@ -98,3 +98,25 @@
 .hl-assume { margin-top: 12px; font-size: 11.5px; color: var(--mist); }
 .hl-assume summary { cursor: pointer; color: var(--parchment); }
 .hl-assume ul { margin: 6px 0; padding-left: 16px; line-height: 1.5; }
+
+/* time of day shown by the city: the real one, or a button that returns to it */
+.hl-hud-real { font-size: 11px; font-weight: 600; color: #8fc9a8; text-transform: uppercase; letter-spacing: 0.04em; }
+.hl-hud-sync { pointer-events: auto; font: inherit; font-size: 11.5px; color: #f3e6c4; background: transparent; border: 1px solid rgb(184 146 58 / 60%); border-radius: 999px; padding: 1px 9px; cursor: pointer; }
+.hl-hud-sync:disabled { opacity: 0.45; cursor: default; }
+
+/* metro timetable schematic */
+.hl-metro-line { margin: 0 0 8px; }
+.hl-metro-line figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; font-size: 12px; }
+.hl-metro-line figcaption i { align-self: center; width: 10px; height: 10px; border-radius: 3px; }
+.hl-metro-line figcaption span { opacity: 0.85; }
+.hl-metro-line svg { display: block; width: 100%; height: auto; overflow: visible; }
+.hl-metro-line text { font-size: 9.5px; fill: currentColor; opacity: 0.8; }
+
+/* earthquake notice, under the time bar */
+.hl-root .hl-quake { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 3; padding: 7px 14px; font-size: 13px; white-space: nowrap; border-left: 4px solid #e2a03f; }
+.hl-root .hl-quake b { margin-right: 8px; letter-spacing: 0.02em; }
+.hl-root .hl-quake-on { border-left-color: #e4572e; }
+@media (max-width: 900px) {
+  .hl-root .hl-quake { top: 96px; white-space: normal; width: max-content; max-width: calc(100% - 32px); }
+}
+

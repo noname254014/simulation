@@ -15,6 +15,7 @@
 import type { CameraMode, CityScene } from "../../hanoiCity/CityScene";
 import * as THREE from "three";
 import { isOsmBundle } from "../../hanoiCity/types";
+import { metroHeightAt } from "../../hanoiCity/geometry";
 import { animate, prefersReducedMotion } from "../../animate";
 import type { LiveEngine } from "../engine";
 import { AgentsLayer } from "./agentsLayer";
@@ -23,6 +24,7 @@ import { Atmosphere } from "./atmosphere";
 import { Diorama, type MapBounds } from "./diorama";
 import { LiveBuildings } from "./liveBuildings";
 import { LiveGround } from "./liveGround";
+import { MetroPlanLayer, type MetroPlan } from "./metroPlan";
 import { PropsLayer } from "./propsLayer";
 import { landmarkBuildings, RealCityLayer } from "./realCity";
 import { makeSkyUniforms, type WaterStyle } from "./theme";
@@ -70,6 +72,11 @@ export class LiveRenderer {
   private insets: ViewInsets = { left: 0, right: 0, top: 0, bottom: 0 };
   private viewKey = "";
   private framedMode: "orbit" | "top" = "orbit";
+  /** the "follow" camera rides behind the first train */
+  following = false;
+  private readonly rail = { x: 0, y: 0, dx: 0, dy: 0 };
+  private readonly eye = new THREE.Vector3();
+  private readonly ahead = new THREE.Vector3();
   /** Once the user has moved the camera, panel or window changes re-centre the view but no longer move the camera. */
   private userMoved = false;
   private readonly bounds: MapBounds;
@@ -84,6 +91,8 @@ export class LiveRenderer {
   private props!: PropsLayer;
   /** streets, bridges, landmarks and labels of a city built from OpenStreetMap; null for the synthetic one */
   private realCity: RealCityLayer | null = null;
+  /** the metro line under construction (real city only) */
+  private metroPlan: MetroPlanLayer | null = null;
   private atmo: Atmosphere;
   private acc = 0;
   private wall = 0;
@@ -130,11 +139,28 @@ export class LiveRenderer {
     this.props = new PropsLayer(e.environment.vegetation, e.environment.furniture, e.environment.debris, e.signals);
     s.add(this.buildings.mesh, this.buildings.rubble, this.ground.ground, this.ground.flood, this.agents.group, this.props.group);
     if (this.realCity) s.add(this.realCity.group);
+    this.labelMetroPlan();
     this.agents.capture();
     this.buildings.update();
     this.applyStyle();
     this.applyAnalysis();
     this.dirty = true;
+  }
+
+  /** Add the planned metro line to the map (it survives engine rebuilds). */
+  setMetroPlan(plan: MetroPlan): void {
+    this.metroPlan = new MetroPlanLayer(plan);
+    this.cs.scene.add(this.metroPlan.group);
+    this.labelMetroPlan();
+  }
+
+  /** Preview of the line in service; call before `setEngine` so the names are drawn for the new view. */
+  setMetroPreview(on: boolean): void {
+    this.metroPlan?.setPreview(on);
+  }
+
+  private labelMetroPlan(): void {
+    for (const l of this.metroPlan?.labels() ?? []) this.realCity?.addPlaceLabel(l.text, l.x, l.y, l.h, l.priority);
   }
 
   /**
@@ -163,6 +189,7 @@ export class LiveRenderer {
     if (on) this.outline();
     this.agents.group.visible = !on;
     this.props.group.visible = !on;
+    if (this.metroPlan) this.metroPlan.group.visible = !on;
     this.ground.flood.visible = !on;
     this.buildings.setGhost(on);
     this.realCity?.setGhost(on);
@@ -257,6 +284,8 @@ export class LiveRenderer {
   /** Camera buttons of the live view: "orbit" and "top" frame the whole table; "street" and "follow" are the scene's own views. */
   setView(m: CameraMode): void {
     this.intro = null;
+    if (m === "follow" && !this.hasTrain()) return;
+    this.following = m === "follow";
     this.cs.setCameraMode(m);
     this.userMoved = m === "street" || m === "follow";
     if (m === "street" || m === "follow") return;
@@ -265,6 +294,31 @@ export class LiveRenderer {
     this.cs.controls.target.copy(target);
     this.cs.camera.position.copy(position);
     this.cs.controls.update();
+  }
+
+  hasTrain(): boolean {
+    return this.engine.metro.lines.some((l) => l.trains.length > 0);
+  }
+
+  /** Ride behind and above the first train of the engine (an X-ray view when the line is in tunnel). */
+  private followTrain(dt: number): void {
+    const li = this.engine.metro.lines.findIndex((l) => l.trains.length > 0);
+    if (li < 0) {
+      this.setView("orbit"); // the line went away (preview switched off, another city)
+      return;
+    }
+    const tr = this.engine.metro.lines[li]!.trains[0]!;
+    const line = this.engine.world.metro[li]!;
+    line.poly.at(tr.s, this.rail);
+    const h = Math.max(0, metroHeightAt(line.data.profile, tr.s));
+    const fx = this.rail.dx * tr.dir;
+    const fy = this.rail.dy * tr.dir;
+    this.eye.set(this.rail.x - fx * 150, h + 120, -(this.rail.y - fy * 150));
+    this.ahead.set(this.rail.x + fx * 40, h, -(this.rail.y + fy * 40));
+    const k = 1 - Math.exp(-dt * 2.5); // smooth: the train turns around at the terminus
+    this.cs.camera.position.lerp(this.eye, k);
+    this.cs.controls.target.lerp(this.ahead, k);
+    this.cs.camera.lookAt(this.cs.controls.target);
   }
 
   setWaterStyle(style: WaterStyle): void {
@@ -362,6 +416,7 @@ export class LiveRenderer {
       this.cs.camera.lookAt(this.cs.controls.target);
       if (this.intro.t >= 1) this.intro = null;
     }
+    if (this.following) this.followTrain(dtw);
     this.fitDepthRange();
     this.props.setViewDistance(this.cs.camera.position.distanceTo(this.cs.controls.target));
     this.realCity?.update(this.cs.camera, e.environment.structures);
@@ -382,7 +437,12 @@ export class LiveRenderer {
     }
     const alpha = this.playing ? Math.min(1, this.acc / STEP_DT) : 1;
     this.agents.draw(alpha, night, w.rainMmH, nowMs / 1000);
+    this.metroPlan?.draw(e, (1 - alpha) * STEP_DT);
     this.props.draw(dtw, nowMs / 1000, e.t, w.wind, w.windDir, night);
+    // earthquake: the whole table trembles with the model's ground motion (not with reduced motion, not under the analysis map)
+    const quake = this.playing && !this.analysisOn && !prefersReducedMotion() ? e.scn.shake : 0;
+    const amp = quake > 0.005 ? Math.min(4, quake * 12) : 0;
+    this.cs.scene.position.set(amp && amp * (Math.random() * 2 - 1), amp && amp * 0.25 * (Math.random() * 2 - 1), amp && amp * (Math.random() * 2 - 1));
     // stats
     this.sinceS += dtw;
     if (this.sinceS >= 0.5) {
@@ -407,6 +467,10 @@ export class LiveRenderer {
     this.cs.setLiveMode(false);
     this.disposeLayers();
     this.cs.scene.remove(this.diorama.group, this.water.group, this.analysis.group);
+    if (this.metroPlan) {
+      this.cs.scene.remove(this.metroPlan.group);
+      this.metroPlan.dispose();
+    }
     this.diorama.dispose();
     this.water.dispose();
     this.analysis.dispose();
