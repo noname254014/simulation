@@ -36,9 +36,9 @@ const scn = (events: Record<string, unknown>[], D = 400): ScenarioDef => {
   return def;
 };
 
-await test("registry: 14 event types, all with schema, prompt description lists them", () => {
+await test("registry: 15 event types, all with schema, prompt description lists them", () => {
   const types = listPlugins().map((p) => p.type).sort();
-  assert.deepEqual(types, ["accident", "blackout", "closure", "crowd", "fire", "fog", "heat", "metro", "ped", "rain", "river_overflow", "surge", "trees", "wind"]);
+  assert.deepEqual(types, ["accident", "blackout", "closure", "crowd", "fire", "fog", "heat", "metro", "ped", "quake", "rain", "river_overflow", "surge", "trees", "wind"]);
   const d = describeEventsForPrompt();
   for (const t of types) assert.ok(d.includes(`- ${t}:`));
   assert.ok(PRESETS.length >= 11 && PRESETS.every((p) => p.durationS >= 300));

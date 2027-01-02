@@ -155,6 +155,8 @@ const FRAG_EMISSIVE = /* glsl */ `
 totalEmissiveRadiance += emitWin;
 `;
 
+const RUBBLE_MAX = 6000;
+
 export class LiveBuildings {
   readonly mesh: THREE.Mesh;
   readonly rubble: THREE.InstancedMesh;
@@ -208,7 +210,7 @@ export class LiveBuildings {
 
     const rg = new THREE.BoxGeometry(1, 1, 1);
     const rm = new THREE.MeshLambertMaterial({ color: 0x8a7f72 });
-    this.rubble = new THREE.InstancedMesh(rg, rm, 2400);
+    this.rubble = new THREE.InstancedMesh(rg, rm, RUBBLE_MAX);
     this.rubble.count = 0;
     this.rubble.frustumCulled = false;
     this.rubble.castShadow = true;
@@ -350,7 +352,8 @@ export class LiveBuildings {
       const bi = list[this.rubbleDone]!;
       const bd = this.world.buildings[bi]!;
       const r = Math.max(4, Math.sqrt(bd.area) * 0.5);
-      for (let k = 0; k < 14 && this.rubbleN < 2400; k++) {
+      // thinner piles when very many buildings are down (an earthquake), so that every one of them gets some
+      for (let k = 0; k < (list.length > 150 ? 6 : 14) && this.rubbleN < RUBBLE_MAX; k++) {
         const h1 = hash01(bi * 97 + k * 13 + 1);
         const h2 = hash01(bi * 53 + k * 29 + 2);
         const h3 = hash01(bi * 31 + k * 7 + 3);

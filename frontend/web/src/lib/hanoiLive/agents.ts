@@ -22,7 +22,7 @@ import type { Signals } from "./signals";
 import type { Traffic, Vehicle } from "./traffic";
 import type { Door, World } from "./world";
 
-export type AState = "inside" | "walking" | "sheltering" | "waitDrive" | "driving" | "waitMetro" | "riding" | "stranded";
+export type AState = "inside" | "walking" | "sheltering" | "waitDrive" | "driving" | "waitMetro" | "riding" | "stranded" | "refuge";
 export type Mode = "walk" | "moto" | "car" | "metro";
 
 export type Leg =
@@ -56,6 +56,10 @@ export interface Agent {
   trips: number;
   stationLine: number;
   stationIdx: number;
+  /** earthquake: 0 no, 1 leaving the building for a refuge, 2 waiting outdoors */
+  evac: 0 | 1 | 2;
+  holdUntil: number;
+  refuge: Door | null;
 }
 
 export interface StepCtx {
@@ -81,7 +85,9 @@ export function hourProfile(h: number): number {
 
 export class Agents {
   readonly list: Agent[] = [];
-  readonly counts: Record<AState, number> = { inside: 0, walking: 0, sheltering: 0, waitDrive: 0, driving: 0, waitMetro: 0, riding: 0, stranded: 0 };
+  readonly counts: Record<AState, number> = { inside: 0, walking: 0, sheltering: 0, waitDrive: 0, driving: 0, waitMetro: 0, riding: 0, stranded: 0, refuge: 0 };
+  /** open places people walk to after an earthquake (set by the event) */
+  private refuges: Door[] = [];
   readonly modeTrips: Record<Mode, number> = { walk: 0, moto: 0, car: 0, metro: 0 };
   tripsDone = 0;
   tripMinSum = 0;
@@ -124,7 +130,7 @@ export class Agents {
       const a: Agent = {
         id: i, home, building: home, ownsMoto: r.chance(p.ownMoto), ownsCar: r.chance(p.ownCar), walkSpeed: r.normalClamped(p.walkSpeed, p.walkSd, 0.8, 1.9),
         side: r.range(0.1, 0.9), state: "inside", nextT: 0, dest: -1, mode: "walk", legs: [], li: 0, walker: null, vehicle: null, waitSince: 0, tripStart: 0,
-        x: door.x, y: door.y, hx: 1, hy: 0, vis: 0, trips: 0, stationLine: -1, stationIdx: -1,
+        x: door.x, y: door.y, hx: 1, hy: 0, vis: 0, trips: 0, stationLine: -1, stationIdx: -1, evac: 0, holdUntil: 0, refuge: null,
       };
       a.nextT = r.range(0, 2 * p.meanDwellMin * 60) / Math.max(0.2, hourProfile(params.clockStartH));
       this.list.push(a);
@@ -268,7 +274,8 @@ export class Agents {
     a.vehicle = null;
     const leg = a.legs[a.li];
     if (!leg) {
-      this.finishTrip(a, ctx);
+      if (a.evac === 1) this.waitOutside(a, a.refuge);
+      else this.finishTrip(a, ctx);
       return;
     }
     if (leg.kind === "walk") {
@@ -311,6 +318,87 @@ export class Agents {
     a.nextT = ctx.t + 120 + this.rng.exp((this.params.population.meanDwellMin * 60) / rate);
   }
 
+  /* ------------------------------------------------------------------------------------------------ earthquake */
+
+  /**
+   * Residents leave their buildings with probability `leave(building)`, each after a short delay, walk to the nearest of the `refuges`
+   * (or just step into the street) and wait outdoors until `until`.  Those who stay make no new trip before then.  Returns the number
+   * who leave.  The probabilities are behavioural assumptions, not observations.
+   */
+  evacuate(t: number, leave: (building: number) => number, refuges: Door[], until: number, r: Rng): number {
+    this.refuges = refuges;
+    let n = 0;
+    for (const a of this.list) {
+      if (a.state !== "inside") continue;
+      if (r.next() >= leave(a.building)) {
+        a.nextT = Math.max(a.nextT, until);
+        continue;
+      }
+      a.evac = 1;
+      a.holdUntil = until;
+      a.nextT = t + r.range(2, 90);
+      n++;
+    }
+    return n;
+  }
+
+  /** The emergency is over: everybody outdoors may go back. */
+  release(t: number): void {
+    for (const a of this.list) {
+      if (a.evac === 1 && a.state === "inside") a.evac = 0;
+      a.holdUntil = Math.min(a.holdUntil, t);
+    }
+  }
+
+  private leaveForRefuge(a: Agent, ctx: StepCtx): void {
+    const from = this.world.buildings[a.building]!.door;
+    let best: Door | null = null;
+    let bd = 600 * 600;
+    for (const q of this.refuges) {
+      const d = (q.x - from.x) ** 2 + (q.y - from.y) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = q;
+      }
+    }
+    const plan = best ? this.router.routeWalk(from, best, 900) : null;
+    if (!plan) {
+      this.waitOutside(a, null);
+      return;
+    }
+    a.refuge = best;
+    a.dest = a.building;
+    a.legs = [{ kind: "walk", plan }];
+    a.li = -1;
+    a.tripStart = ctx.t;
+    this.nextLeg(a, ctx);
+  }
+
+  /** Stand outdoors: at the refuge, or in front of the own door when there is none within reach. */
+  private waitOutside(a: Agent, at: Door | null): void {
+    const p = at ?? this.world.buildings[a.building]!.door;
+    a.evac = 2;
+    a.refuge = at;
+    a.state = "refuge";
+    a.vis = 1;
+    a.walker = null;
+    const spread = at ? 14 : 3;
+    a.x = p.x + (((a.id * 61) % 97) / 97 - 0.5) * spread;
+    a.y = p.y + (((a.id * 89) % 97) / 97 - 0.5) * spread;
+  }
+
+  private goHome(a: Agent, ctx: StepCtx): void {
+    const home = this.world.buildings[a.building]!.door;
+    const plan = a.refuge ? this.router.routeWalk(a.refuge, home, 900) : null;
+    a.evac = 0;
+    a.refuge = null;
+    a.dest = a.building;
+    a.legs = plan ? [{ kind: "walk", plan }] : [];
+    a.li = -1;
+    a.tripStart = ctx.t;
+    this.nextLeg(a, ctx);
+  }
+
   private lastCtx: StepCtx | null = null;
 
   private vehicleArrived(v: Vehicle): void {
@@ -336,6 +424,10 @@ export class Agents {
       switch (a.state) {
         case "inside":
           if (t >= a.nextT) {
+            if (a.evac === 1) {
+              this.leaveForRefuge(a, ctx);
+              break;
+            }
             // in a storm most people stay indoors: the departure is postponed with probability stormStay
             const stormStay = Math.min(0.95, Math.max(ctx.rainMmH / 60, ((ctx.windMps ?? 0) - 15) / 20) * (ctx.riskAversion ?? 1));
             if (stormStay > 0.1 && this.rng.next() < stormStay) {
@@ -418,6 +510,9 @@ export class Agents {
           }
           break;
         case "riding":
+          break;
+        case "refuge":
+          if (t >= a.holdUntil) this.goHome(a, ctx);
           break;
         case "stranded":
           if (t - a.waitSince > 900) {

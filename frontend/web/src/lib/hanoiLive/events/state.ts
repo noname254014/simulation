@@ -24,10 +24,12 @@ export interface ScenarioInputs {
   capMul: Float32Array;
   /** electric power available to street lighting / building lights, 0..1 */
   power: number;
+  /** strength of the ground shaking right now, peak ground acceleration in g (0 = still) */
+  shake: number;
 }
 
 export function makeScenarioInputs(nLinks: number): ScenarioInputs {
-  return { demandMult: 1, metroUtil: 0, attractors: [], capMul: new Float32Array(nLinks).fill(1), power: 1 };
+  return { demandMult: 1, metroUtil: 0, attractors: [], capMul: new Float32Array(nLinks).fill(1), power: 1, shake: 0 };
 }
 
 export function resetScenarioInputs(s: ScenarioInputs): void {
@@ -36,4 +38,5 @@ export function resetScenarioInputs(s: ScenarioInputs): void {
   s.attractors.length = 0;
   s.capMul.fill(1);
   s.power = 1;
+  s.shake = 0;
 }

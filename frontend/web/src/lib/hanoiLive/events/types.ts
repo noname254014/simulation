@@ -55,6 +55,7 @@ export interface Contribution {
   demandMult: number; // multiplied
   metroUtil: number; // added
   power: number; // 0..1, minimum
+  shake: number; // ground shaking now, PGA in g, maximum
   pumpsOn: boolean; // AND
   closed: Uint8Array; // per link, OR
   cap: Float32Array; // per link, minimum (1 = unchanged)
@@ -66,7 +67,7 @@ export interface Contribution {
 
 export function makeContribution(nLinks: number, nNodes: number, nLines: number): Contribution {
   return {
-    rain: 0, wind: 0, windDir: null, fog: 0, heat: 0, overflowQ: 0, demandMult: 1, metroUtil: 0, power: 1, pumpsOn: true,
+    rain: 0, wind: 0, windDir: null, fog: 0, heat: 0, overflowQ: 0, demandMult: 1, metroUtil: 0, power: 1, shake: 0, pumpsOn: true,
     closed: new Uint8Array(nLinks), cap: new Float32Array(nLinks).fill(1), dark: new Uint8Array(nNodes), metro: new Uint8Array(nLines), stationHeld: new Set(), attractors: [],
   };
 }
@@ -81,6 +82,7 @@ export function resetContribution(k: Contribution): void {
   k.demandMult = 1;
   k.metroUtil = 0;
   k.power = 1;
+  k.shake = 0;
   k.pumpsOn = true;
   k.closed.fill(0);
   k.cap.fill(1);

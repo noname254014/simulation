@@ -59,6 +59,12 @@ export const PRESETS: ScenarioDef[] = [
     { type: "wind", t0: 2700, t1: 4500, speedMps: 20, label: "Gió dông" },
     { type: "rain", t0: 2700, t1: 4500, totalMm: 70, label: "Mưa dông" },
   ]),
+  mk("quake_near", "Động đất Mw 5,5 cách 10 km", "Kịch bản giả định: rung chấn theo công thức công bố, nhà hư hại theo đường cong HAZUS (loại nhà giả định); gạch đá chắn đường, cháy, mất điện, người ra ngoài. Không phải dự báo.", 3600, [
+    { type: "quake", t0: 300, t1: 3600, magnitude: 5.5, distanceKm: 10, label: "Động đất" },
+  ]),
+  mk("quake_strong", "Động đất Mw 6,5 cách 15 km (trường hợp xấu)", "Kịch bản giả định ở mức nặng để thử khả năng ứng phó. Không phải trận động đất được dự báo cho Hà Nội.", 3600, [
+    { type: "quake", t0: 300, t1: 3600, magnitude: 6.5, distanceKm: 15, shakeS: 35, fires: 3, aftershocks: 4, label: "Động đất mạnh" },
+  ]),
   mk("fog_morning", "Sương mù dày buổi sáng", "Sương mù mật độ 0,9 làm xe chạy chậm; cao điểm sáng.", 3600, [
     { type: "fog", t0: 0, t1: 3000, density: 0.9, label: "Sương mù" },
   ]),

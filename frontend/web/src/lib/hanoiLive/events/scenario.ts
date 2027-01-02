@@ -196,6 +196,7 @@ export class ScenarioRunner {
     s.demandMult = k.demandMult;
     s.metroUtil = k.metroUtil;
     s.power = k.power;
+    s.shake = k.shake;
     s.capMul.set(k.cap);
     s.attractors.length = 0;
     for (const a of k.attractors) s.attractors.push(a);

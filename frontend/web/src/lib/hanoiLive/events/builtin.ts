@@ -1,10 +1,11 @@
 /**
- * Built-in scenario events (14 types).  Each is a plugin of the registry (see types.ts); labels U = plausible, not calibrated.
+ * Built-in scenario events (15 types; the earthquake has its own module, quake.ts).  Each is a plugin of the registry (see types.ts);
+ * labels U = plausible, not calibrated.
  *
  *   weather   rain · wind · fog · heat
  *   water     river_overflow
  *   infra     blackout · closure · metro
- *   hazard    accident · trees · fire
+ *   hazard    accident · trees · fire · quake
  *   social    surge · crowd · ped
  *
  * Intensity envelope of the continuous effects: trapezoid with ramps of 20 % of the duration on each side (>= 30 s): `edge(t)`.
@@ -12,6 +13,7 @@
 import type { LiveEngine } from "../engine";
 import type { Rng } from "../rng";
 import type { Vehicle } from "../traffic";
+import "./quake";
 import { registerEvent } from "./registry";
 import type { Contribution, ScenarioEvent } from "./types";
 

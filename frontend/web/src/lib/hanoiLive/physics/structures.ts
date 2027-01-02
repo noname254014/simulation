@@ -68,6 +68,7 @@ export interface BuildingState {
   collapse: number; // 0..1 partial structural failure
   flood: number; // 0..1 flood damage index
   waterMark: number; // peak water depth at the footprint (m)
+  quake: number; // 0..1 damage by ground shaking (the damage state of the fragility model)
   mud: number; // 0..1 mud line / deposit on the ground floor (set by surface model)
   damage: number; // overall 0..1
   ds: 0 | 1 | 2 | 3 | 4; // damage state: none, slight, moderate, extensive, complete
@@ -97,7 +98,7 @@ export class Structures {
     world.buildings.forEach((bd, i) => {
       const r = this.rng.fork(i);
       this.b.push({
-        windows: 0, roof: 0, collapse: 0, flood: 0, waterMark: 0, mud: 0, damage: 0, ds: 0, fm: r.lognormal(0, 0.25),
+        windows: 0, roof: 0, collapse: 0, flood: 0, waterMark: 0, quake: 0, mud: 0, damage: 0, ds: 0, fm: r.lognormal(0, 0.25),
         cell: landCell(terrain, bd.door.x, bd.door.y), cell2: landCell(terrain, bd.cx, bd.cy), nextGlass: 0.12, nextRoof: 0.25, rubbled: false,
       });
     });
@@ -142,7 +143,7 @@ export class Structures {
           if (pc2 > s.collapse) s.collapse = Math.min(1, s.collapse + (pc2 - s.collapse) * Math.min(1, dt / 300));
         }
       }
-      const dm = Math.max(s.collapse, Math.min(1, 0.45 * s.roof + 0.25 * s.windows + 0.4 * s.flood));
+      const dm = Math.max(s.collapse, s.quake, Math.min(1, 0.45 * s.roof + 0.25 * s.windows + 0.4 * s.flood));
       if (dm > s.damage) s.damage = dm;
       s.ds = s.damage < 0.05 ? 0 : s.damage < 0.2 ? 1 : s.damage < 0.45 ? 2 : s.damage < 0.75 ? 3 : 4;
       if (s.collapse > 0.55 && !s.rubbled) {
@@ -175,6 +176,24 @@ export class Structures {
       s.nextRoof += 0.25;
       this.debris.spawn("sheet", bd.cx, bd.cy, bd.height, this.rng.range(-2, 2), this.rng.range(-2, 2), 3, 1.2);
     }
+  }
+
+  /**
+   * Earthquake damage (scenario hook): damage state 1..4 drawn from the fragility curves; `collapsed` for the share of complete damage
+   * that falls down.  Monotone like all damage; glass and masonry debris is thrown out for the heavier states.
+   */
+  shake(i: number, ds: 1 | 2 | 3 | 4, collapsed: boolean): void {
+    const s = this.b[i];
+    const bd = this.world.buildings[i];
+    if (!s || !bd) return;
+    s.quake = Math.max(s.quake, [0, 0.12, 0.32, 0.6, 0.9][ds]!);
+    s.windows = Math.max(s.windows, [0, 0.15, 0.4, 0.65, 0.9][ds]!);
+    if (ds >= 3) s.roof = Math.max(s.roof, ds === 4 ? 0.5 : 0.2);
+    if (collapsed) s.collapse = Math.max(s.collapse, 0.9);
+    else if (ds === 4) s.collapse = Math.max(s.collapse, 0.45); // leaning, still standing
+    const pieces = ds >= 3 ? (collapsed ? 6 : 2) : 0;
+    for (let k = 0; k < pieces; k++) this.debris.spawn(k % 2 ? "brick" : "rubble", bd.cx + this.rng.range(-7, 7), bd.cy + this.rng.range(-7, 7), 2, this.rng.range(-2, 2), this.rng.range(-2, 2), 1, 0.45);
+    if (ds >= 2) this.debris.spawn("glass", bd.cx + this.rng.range(-5, 5), bd.cy + this.rng.range(-5, 5), Math.min(bd.height, 9), 0, 0, 0.5, 0.15);
   }
 
   /** Explicit repair (monotone rule exception): clears a fraction of window/roof damage, e.g. by crews. */
